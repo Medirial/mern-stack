@@ -1,0 +1,8 @@
+# Les fins de ligne sont normalisees en LF dans le depot pour que les diffs entre
+# deux branches ne montrent que les lignes reellement modifiees.
+* text=auto eol=lf
+
+*.png binary
+*.jpg binary
+*.webp binary
+*.ico binary

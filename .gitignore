@@ -1,0 +1,10 @@
+# Les dependances se reinstallent a partir des package.json, les versionner ferait
+# grossir le depot de plusieurs dizaines de milliers de fichiers pour rien.
+node_modules
+
+# Les .env contiennent des secrets propres a chaque machine. Seul .env.example est commite,
+# il sert de modele a copier.
+.env
+
+# Dossier de build du client, regenere a chaque npm run build.
+dist
