@@ -1,0 +1,4 @@
+# Le .gitignore racine couvre deja ces motifs, mais un .gitignore par application
+# garde le sous-projet autonome si on decide un jour de le sortir du monorepo.
+node_modules
+.env
