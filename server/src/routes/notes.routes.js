@@ -1,0 +1,22 @@
+import express from "express";
+import {
+  listNotes,
+  getNote,
+  createNote,
+  updateNote,
+  deleteNote
+} from "../controllers/notes.controller.js";
+
+const router = express.Router();
+
+// Un routeur est une mini application montee sur un prefixe. Les chemins ecrits ici sont
+// donc relatifs: "/" correspondra a /api/notes une fois le routeur monte dans server.js.
+// Il separe aussi le "quoi" du "comment": ce fichier decrit la surface HTTP, le controleur
+// decrit le travail. On lit ainsi l'API entiere sans ouvrir une seule fonction metier.
+router.get("/", listNotes);
+router.post("/", createNote);
+router.get("/:id", getNote);
+router.put("/:id", updateNote);
+router.delete("/:id", deleteNote);
+
+export default router;

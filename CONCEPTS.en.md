@@ -167,3 +167,80 @@ if (!/\/[^/?]+(\?|$)/.test(uri.replace(/^mongodb(\+srv)?:\/\/[^/]+/, ""))) {
 
 Mongoose would otherwise connect to the default `test` database and everything would appear to
 work until you look for your documents in the wrong place.
+
+
+## 03 Note model and a REST API in three layers
+
+### The problem
+
+MongoDB accepts any document shape. That freedom becomes a problem the day one note has a `title`,
+another a `titre`, and a third a title of four thousand characters. The second problem is
+structure: writing five route handlers inline in `server.js` works for five routes and collapses
+at twenty.
+
+### The idea
+
+Mongoose adds a schema on top of a schemaless database. The schema declares the fields, their
+types, their constraints and their defaults, and validates every write. On top of that, the API is
+split into three layers with one responsibility each. The router describes the HTTP surface, the
+controller does the work, and an error middleware turns exceptions into responses. Express
+recognises an error middleware by its four parameter signature, `(err, req, res, next)`.
+
+### In this project
+
+`server/src/models/Note.js` defines `title` as a required, trimmed String limited to
+120 characters and `content` as a String defaulting to the empty string, with
+`{ timestamps: true }`. `trim` matters more than it looks: without it a title made only of spaces
+satisfies `required` and displays as blank. `timestamps` maintains `createdAt` and `updatedAt`,
+and it is `updatedAt` that drives the sort.
+
+`server/src/controllers/notes.controller.js` exports `listNotes`, `getNote`,
+`createNote`, `updateNote` and `deleteNote`. Every handler is async and wrapped in `try/catch`
+that calls `next(error)`, because Express 4 does not catch rejected promises on its own: an
+unhandled rejection leaves the request hanging until the browser times out. `updateNote` uses:
+
+```js
+const note = await Note.findByIdAndUpdate(
+  req.params.id,
+  { title: req.body.title, content: req.body.content },
+  { new: true, runValidators: true }
+);
+```
+
+`new: true` returns the document after the change instead of before it, and `runValidators: true`
+is not optional: Mongoose skips schema validators on updates by default, so a 500 character title
+would go straight through. `deleteNote` answers `204` with no body.
+
+`server/src/routes/notes.routes.js` declares the five routes on an `express.Router`,
+with paths relative to the mount point. `server/src/middlewares/error.js` exports
+`notFound` and `errorHandler`, which maps `ValidationError` and `CastError` to 400 and everything
+else to 500, always as `{ message }`. In `server.js`, `notFound` and `errorHandler` are mounted
+last, after the routes.
+
+### Common mistake
+
+Passing `req.body` directly to `Note.create`. Whatever the client sends is written, including
+fields you never declared. The controller instead names the accepted fields one by one, which is
+the same discipline that will keep `owner` safe at step 11.
+
+The other classic is mounting `notFound` before the routes. Express walks middlewares in
+declaration order, so every request would answer 404 before reaching a handler.
+
+### Exercise
+
+Add an optional `pinned` boolean to the schema, default `false`, and make the list return pinned
+notes first.
+
+Solution.
+
+```js
+pinned: { type: Boolean, default: false }
+```
+
+```js
+const notes = await Note.find().sort({ pinned: -1, updatedAt: -1 });
+```
+
+Mongoose sorts on several keys in the order they are written, and `-1` on a boolean puts `true`
+first. Remember to add `pinned` to the field list in `createNote` and `updateNote`, otherwise the
+value can never be set through the API even though the schema accepts it.

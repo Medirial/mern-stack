@@ -157,3 +157,80 @@ Le `catch` de `server.js` prend alors la main au bout de cinq secondes, affiche
 `Impossible de demarrer le serveur:` suivi du message de mongoose, et le processus se termine
 avec le code 1. Rien n'ecoute sur le port 4000, ce qui est exactement le comportement voulu:
 mieux vaut un serveur absent qu'un serveur qui ment.
+
+
+## 03 Schema Mongoose et API REST en trois couches
+
+### Le probleme
+
+MongoDB accepte n'importe quel document dans n'importe quelle collection. Rien ne l'empeche de
+stocker une note dont le titre est un nombre, une autre sans titre du tout, une troisieme avec
+un titre de dix mille caracteres. Cette liberte se paie plus tard, quand le client doit afficher
+des donnees dont il ne peut rien presumer. Cote HTTP, le probleme miroir est l'entassement: si
+chaque route contient sa validation, sa requete base et sa gestion d'erreur, `server.js` devient
+un fichier de plusieurs centaines de lignes ou plus rien ne se trouve.
+
+### Le principe
+
+Mongoose ajoute une couche de schema au dessus de MongoDB. Le schema decrit les champs, leur
+type, leurs contraintes et leurs valeurs par defaut, et refuse en amont ce qui ne s'y conforme
+pas. C'est une discipline applicative, pas une contrainte de la base, mais elle suffit tant que
+toutes les ecritures passent par l'application.
+
+Cote Express, on separe trois responsabilites. Le routeur decrit la surface HTTP, c'est-a-dire
+quelles URL existent et quelles methodes elles acceptent. Le controleur fait le travail. Le
+middleware d'erreur traduit une exception en reponse HTTP, en un seul endroit. Ainsi la lecture
+d'un fichier de routes donne l'API complete en quelques lignes.
+
+### Dans le projet
+
+`server/src/models/Note.js` definit `noteSchema` avec `title` (String, `required`, `trim`,
+`maxlength: 120`) et `content` (String, `default: ""`), plus l'option `{ timestamps: true }`
+qui ajoute et maintient `createdAt` et `updatedAt`. Le `trim` compte: sans lui un titre compose
+uniquement d'espaces satisferait `required` tout en s'affichant vide.
+
+`server/src/controllers/notes.controller.js` expose cinq handlers asynchrones. Chacun est
+entoure d'un `try/catch` qui appelle `next(error)`, parce qu'Express 4 ne rattrape pas les
+rejets de promesses: une erreur non capturee laisserait la requete sans reponse jusqu'au timeout
+du navigateur. `createNote` ne passe pas `req.body` tel quel a `Note.create`, il choisit
+explicitement `title` et `content`. `updateNote` utilise `{ new: true, runValidators: true }`.
+`deleteNote` repond `204` sans corps.
+
+`server/src/routes/notes.routes.js` monte les cinq routes sur un `express.Router`, avec des
+chemins relatifs: `"/"` deviendra `/api/notes` une fois le routeur monte.
+
+`server/src/middlewares/error.js` exporte `notFound` et `errorHandler`. Ce dernier traduit
+`ValidationError` et `CastError` en `400`, et tout le reste en `500`, toujours au format
+`{ message }`. Dans `server.js`, `app.use("/api/notes", notesRoutes)` precede `notFound` puis
+`errorHandler`, dans cet ordre.
+
+### Piege courant
+
+Oublier `runValidators: true` sur une mise a jour. Par defaut, Mongoose n'applique les
+validateurs du schema qu'a la creation: `findByIdAndUpdate` accepterait sans broncher un titre
+de cinq cents caracteres, alors que `Note.create` l'aurait refuse. Deuxieme piege, la signature
+du gestionnaire d'erreurs. Express reconnait un middleware d'erreur au fait qu'il declare quatre
+parametres. Retirer `next` parce qu'il n'est pas utilise transforme `errorHandler` en middleware
+ordinaire, qui ne sera jamais appele, et les erreurs repartent vers le gestionnaire par defaut
+d'Express qui renvoie une page HTML.
+
+### Exercice
+
+Ajoutez au schema un champ `pinned` booleen, par defaut `false`, et faites remonter les notes
+epinglees en tete de la liste.
+
+Solution. Le champ se declare comme les autres, et le tri accepte plusieurs cles lues dans
+l'ordre.
+
+```js
+// models/Note.js
+pinned: { type: Boolean, default: false }
+
+// controllers/notes.controller.js
+const notes = await Note.find().sort({ pinned: -1, updatedAt: -1 });
+```
+
+`pinned: -1` place `true` avant `false`, puisque MongoDB ordonne `false` avant `true` en ordre
+croissant. A tri egal sur `pinned`, `updatedAt: -1` reprend la main. Il reste a accepter le
+champ dans `createNote` et `updateNote`, sans quoi il ne pourra jamais valoir autre chose que sa
+valeur par defaut.
