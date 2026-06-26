@@ -234,3 +234,75 @@ const notes = await Note.find().sort({ pinned: -1, updatedAt: -1 });
 croissant. A tri egal sur `pinned`, `updatedAt: -1` reprend la main. Il reste a accepter le
 champ dans `createNote` et `updateNote`, sans quoi il ne pourra jamais valoir autre chose que sa
 valeur par defaut.
+
+
+## 04 Deux origines, un navigateur, et le middleware CORS
+
+### Le probleme
+
+Le client React tourne sur `http://localhost:5173`, le serveur Express sur
+`http://localhost:4000`. Pour le navigateur ce sont deux origines differentes, car une origine
+est le triplet protocole, hote et port. Sa politique de meme origine lui interdit alors de
+livrer au JavaScript la reponse d'une requete partie vers l'autre origine. La requete atteint
+bien le serveur, celui-ci repond correctement, mais le navigateur jette la reponse et affiche
+dans la console un message parlant de `Access-Control-Allow-Origin`. Rien dans les journaux du
+serveur ne signale de probleme, ce qui rend la situation deroutante.
+
+### Le principe
+
+CORS est le mecanisme qui permet a un serveur de declarer quelles origines ont le droit de lire
+ses reponses. Concretement il ajoute des entetes de reponse, et le navigateur les lit avant de
+laisser passer les donnees. C'est bien le serveur qui autorise, pas le client qui s'autorise.
+Le middleware `cors` d'Express pose ces entetes et repond aux requetes de verification
+prealable que le navigateur envoie avant certaines requetes.
+
+Cote client, Vite injecte au moment du build les variables d'environnement prefixees par
+`VITE_`, et uniquement celles-la. Ce prefixe est une barriere volontaire: tout ce qui est
+injecte finit dans du JavaScript telecharge par le navigateur, donc lisible par tout le monde.
+
+### Dans le projet
+
+`client` est un projet Vite avec React 18. `client/vite.config.js` fige `server.port` a `5173`
+au lieu de laisser Vite choisir un port libre, precisement parce que cette origine doit
+correspondre a celle autorisee cote serveur. `client/index.html` ne reference qu'un seul script,
+`/src/main.jsx`, a partir duquel Vite construit tout le graphe de dependances.
+`client/src/main.jsx` monte `App` dans `#root` a l'interieur de `React.StrictMode`.
+
+`client/.env.example` contient `VITE_API_URL=http://localhost:4000/api`.
+
+Cote serveur, `server/src/server.js` ajoute
+`app.use(cors({ origin: process.env.CLIENT_URL || "http://localhost:5173" }))` avant le montage
+des routes, et `CLIENT_URL` rejoint `server/.env.example`.
+
+`client/src/App.jsx` detient un `useState` de notes et un `useEffect` a dependances vides qui
+appelle directement `fetch` sur `import.meta.env.VITE_API_URL` suivi de `/notes`. L'appel
+reseau est encore ecrit dans le composant, il sera extrait a l'etape 05. Le `package.json`
+racine gagne `install:client`, `install:all` et `dev:client`.
+
+### Piege courant
+
+Croire qu'un double appel reseau au demarrage est un bug. `React.StrictMode` monte, demonte puis
+remonte les composants en developpement, ce qui execute deux fois les effets et fait apparaitre
+deux requetes dans l'onglet reseau. C'est voulu, cela sert a reveler les effets mal nettoyes, et
+cela ne se produit pas en production. Autre piege du meme fichier, le tableau de dependances
+vide de `useEffect`. L'omettre relance l'effet apres chaque rendu, donc apres chaque `setNotes`,
+donc en boucle infinie contre le serveur.
+
+### Exercice
+
+Le serveur repond `404 { message: "Route introuvable" }` pour toute URL inconnue. Verifiez ce
+qui se passe si `VITE_API_URL` contient une barre oblique finale, par exemple
+`http://localhost:4000/api/`, puis rendez le client insensible a cette faute de frappe.
+
+Solution. La concatenation produit alors `http://localhost:4000/api//notes`. Express ne
+normalise pas le double separateur, aucune route ne correspond, et le client recoit un 404 dont
+l'origine est invisible dans l'interface. On normalise la base une fois pour toutes, au moment
+de la lire.
+
+```js
+const BASE_URL = import.meta.env.VITE_API_URL.replace(/\/$/, "");
+```
+
+Cette ligne trouvera sa place definitive dans `client/src/services/api.js` a l'etape suivante.
+La regle generale vaut au dela de ce cas: une valeur venue de la configuration se normalise a
+l'entree, une seule fois, pas a chaque utilisation.
