@@ -306,3 +306,75 @@ const BASE_URL = import.meta.env.VITE_API_URL.replace(/\/$/, "");
 Cette ligne trouvera sa place definitive dans `client/src/services/api.js` a l'etape suivante.
 La regle generale vaut au dela de ce cas: une valeur venue de la configuration se normalise a
 l'entree, une seule fois, pas a chaque utilisation.
+
+
+## 05 Un module de service pour tous les appels reseau
+
+### Le probleme
+
+A l'etape precedente, `App.jsx` construisait lui meme l'URL, appelait `fetch`, lisait le JSON et
+ignorait le code de statut. Repete dans chaque composant, ce bloc pose trois problemes. La base
+de l'API est ecrite a autant d'endroits qu'il y a d'appels. Chaque composant doit se souvenir
+des particularites du transport, par exemple qu'un `204` n'a pas de corps a lire. Et surtout,
+`fetch` ne rejette pas sur un `404` ou un `500`: la promesse se resout normalement, `data`
+contient alors `{ message: "Note introuvable" }`, et le composant l'affiche comme s'il
+s'agissait d'une note.
+
+### Le principe
+
+On isole le transport dans un module unique qui expose des fonctions metier. Les composants
+demandent des notes, ils en recoivent, ils ignorent tout de la methode HTTP et du format. Ce
+module fait aussi la traduction inverse: il transforme une reponse en echec en exception
+JavaScript, de sorte que le reste du code puisse utiliser `try/catch` normalement.
+
+Cette normalisation a un cout d'ecriture unique et un benefice repete. Les etapes 12, 14, 15 et
+16 ajouteront un entete d'authentification, une deconnexion automatique, la gestion du multipart
+et des parametres de requete. Chaque fois, un seul fichier changera.
+
+### Dans le projet
+
+`client/src/services/api.js` definit `BASE_URL` a partir de `import.meta.env.VITE_API_URL` et
+une fonction interne `request(path, options = {})`. Cette fonction pose l'entete
+`Content-Type: application/json`, serialise `options.body` avec `JSON.stringify` quand un corps
+est fourni, appelle `fetch`, renvoie `null` si le statut vaut `204`, lit sinon le corps en JSON,
+puis jette une `Error` si `response.ok` est faux. Le message de l'erreur vient de `data.message`,
+c'est-a-dire du format uniforme mis en place par `errorHandler` a l'etape 03, et l'erreur porte
+une propriete `status` avec le code HTTP.
+
+Le module exporte pour l'instant `getNotes()` et `getNote(id)`. Plus aucun composant n'appelle
+`fetch`.
+
+`client/src/App.jsx` utilise `getNotes()` dans son `useEffect` et conserve l'etat. L'affichage
+part dans `client/src/components/NoteList.jsx`, un composant de presentation pur qui recoit la
+prop `notes` et n'a aucune connaissance de l'API. On peut le rendre avec un tableau de fausses
+notes pour verifier son affichage. Le serveur n'est pas modifie a cette etape.
+
+### Piege courant
+
+Utiliser l'index du tableau comme cle de liste. `notes.map((note, i) => <li key={i}>)` semble
+fonctionner jusqu'a la premiere suppression: React associe l'etat interne d'un element a sa cle,
+donc supprimer la deuxieme note decale toutes les cles et l'etat local des elements suivants
+part sur la mauvaise note. `NoteList.jsx` utilise `note._id`, qui est stable et unique. Le piege
+deviendra visible a l'etape 07, quand chaque element portera son propre mode edition.
+
+### Exercice
+
+Un appel vers une API arretee echoue avec `TypeError: Failed to fetch`, message qui ne veut rien
+dire pour un utilisateur. Faites en sorte que `request` produise un message comprehensible dans
+ce cas.
+
+Solution. `fetch` ne rejette que sur une panne reseau, precisement le cas a traiter. On entoure
+l'appel et on remplace l'erreur.
+
+```js
+let response;
+try {
+  response = await fetch(`${BASE_URL}${path}`, config);
+} catch {
+  throw new Error("Serveur injoignable, verifiez qu'il est bien demarre");
+}
+```
+
+Le `try` ne couvre que `fetch`, volontairement. L'etendre a la lecture du JSON et au test sur
+`response.ok` masquerait les erreurs applicatives derriere ce message reseau, et un `404`
+deviendrait un probleme de serveur injoignable.

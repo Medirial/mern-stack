@@ -7,7 +7,7 @@ son exercice termine.
 - [x] step-02-connexion-mongodb : connexion Mongoose au demarrage, configuration externalisee dans .env et etat de la base dans /api/health
 - [x] step-03-modele-note-et-api-rest : schema Note avec timestamps, controleur CRUD, routeur /api/notes et middlewares notFound et errorHandler
 - [x] step-04-client-react-et-cors : client Vite et React 18, variable VITE_API_URL et middleware cors autorisant l'origine du client
-- [ ] step-05-service-http-client : module services/api.js qui centralise fetch, gere le 204 et transforme les reponses en echec en exceptions
+- [x] step-05-service-http-client : module services/api.js qui centralise fetch, gere le 204 et transforme les reponses en echec en exceptions
 - [ ] step-06-creation-de-note : formulaire controle NoteForm, POST /api/notes et insertion de la note renvoyee en tete de l'etat local
 - [ ] step-07-edition-et-suppression : NoteItem avec mode edition local, PUT et DELETE, mise a jour de l'etat par map et filter
 - [ ] step-08-chargement-et-erreurs : etats loading, error et saving, composant StatusMessage, bouton Reessayer et blocage des doubles envois
