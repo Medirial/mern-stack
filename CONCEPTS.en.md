@@ -322,3 +322,83 @@ useEffect(() => {
 Render `erreur` above the list when it is not null. This is a first sketch of the state handling
 that step 08 formalises, and it already shows that `fetch` only rejects on a network failure, not
 on a 404 or a 500.
+
+
+## 05 A single HTTP service on the client
+
+### The problem
+
+The `fetch` call of step 04 lives inside the component. With four more calls to come, the base
+URL, the JSON headers, the status checks and the error handling would be copied five times. The
+day an `Authorization` header becomes mandatory, five places need editing and one will be missed.
+Worse, `fetch` does not reject on a 404 or a 500, so a component that only chains `.then` happily
+stores an error payload where it expected a note.
+
+### The idea
+
+Put every network call behind one module. Components ask for data by name and receive plain
+JavaScript objects; they know nothing about URLs, verbs, serialisation or status codes. Inside the
+module, a private `request` function centralises the boring parts and, above all, normalises
+failure: any non `ok` response becomes a thrown `Error` carrying a readable message and the HTTP
+status. From then on `try/catch` works the way it does for synchronous code.
+
+### In this project
+
+`client/src/services/api.js` reads `BASE_URL` from `import.meta.env.VITE_API_URL`
+and defines:
+
+```js
+const response = await fetch(`${BASE_URL}${path}`, config);
+
+if (response.status === 204) {
+  return null;
+}
+
+const data = await response.json();
+
+if (!response.ok) {
+  const error = new Error(data.message || "Une erreur est survenue");
+  error.status = response.status;
+  throw error;
+}
+
+return data;
+```
+
+The `204` shortcut matters because `response.json()` on an empty body throws a parsing error even
+though the request succeeded. The `error.status` property lets callers behave differently on a 401
+without parsing message text, which step 14 relies on. Serialisation happens here too: when
+`options.body` is defined it is passed through `JSON.stringify`, so public functions accept
+ordinary objects. Only `getNotes()` and `getNote(id)` are exported at this step.
+
+`client/src/App.jsx` now calls `getNotes()` in its effect, and the rendering moves to
+`client/src/components/NoteList.jsx`, a presentational component that receives a
+`notes` prop, holds no state and knows nothing about the API. Its key is `note._id`. The server is
+untouched at this step.
+
+### Common mistake
+
+Keying the list on the array index. As long as the list only grows at the end nothing breaks, but
+delete the first note and React reuses the wrong DOM nodes, which shows up later as an edit form
+pre filled with the previous note. `_id` is stable and unique, so it is the right key.
+
+The other mistake is a service that swallows errors and returns `null` on failure. The caller then
+cannot distinguish "no data" from "the call failed", and the message from the server is lost.
+Throwing keeps the information.
+
+### Exercise
+
+Add a `getNotesCount()` function that returns the number of notes without changing the API.
+
+Solution.
+
+```js
+export async function getNotesCount() {
+  const notes = await request("/notes");
+  return notes.length;
+}
+```
+
+It reuses `request`, so it inherits the error handling for free. Note that this fetches every
+document just to count them, which is exactly the pattern step 16 replaces with a server side
+`countDocuments`.
