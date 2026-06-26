@@ -4,7 +4,7 @@ Une ligne par etape, dans l'ordre du cours. Cochez une case une fois la branche 
 son exercice termine.
 
 - [x] step-01-initialisation-monorepo : package.json racine d'orchestration, serveur Express en ESM et route GET /api/health
-- [ ] step-02-connexion-mongodb : connexion Mongoose au demarrage, configuration externalisee dans .env et etat de la base dans /api/health
+- [x] step-02-connexion-mongodb : connexion Mongoose au demarrage, configuration externalisee dans .env et etat de la base dans /api/health
 - [ ] step-03-modele-note-et-api-rest : schema Note avec timestamps, controleur CRUD, routeur /api/notes et middlewares notFound et errorHandler
 - [ ] step-04-client-react-et-cors : client Vite et React 18, variable VITE_API_URL et middleware cors autorisant l'origine du client
 - [ ] step-05-service-http-client : module services/api.js qui centralise fetch, gere le 204 et transforme les reponses en echec en exceptions

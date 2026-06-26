@@ -4,7 +4,7 @@ One line per step, in course order. Tick a box once the branch has been read, ru
 exercise completed.
 
 - [x] step-01-initialisation-monorepo : root package.json orchestrating server and client, plus an Express server in ES modules with a health route
-- [ ] step-02-connexion-mongodb : Mongoose connection opened before listen, configuration moved to .env, health route reporting the database state
+- [x] step-02-connexion-mongodb : Mongoose connection opened before listen, configuration moved to .env, health route reporting the database state
 - [ ] step-03-modele-note-et-api-rest : Note schema and the five CRUD routes split into router, controller and error middleware
 - [ ] step-04-client-react-et-cors : Vite and React client on port 5173, cors middleware on the server, first fetch written inside the component
 - [ ] step-05-service-http-client : all network calls moved into services/api.js, which normalises errors, and NoteList extracted from App
