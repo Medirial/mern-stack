@@ -4,6 +4,8 @@ import "dotenv/config";
 import express from "express";
 import mongoose from "mongoose";
 import { connectDB } from "./config/db.js";
+import notesRoutes from "./routes/notes.routes.js";
+import { notFound, errorHandler } from "./middlewares/error.js";
 
 const app = express();
 
@@ -20,8 +22,14 @@ app.get("/api/health", (req, res) => {
   });
 });
 
-// L'hebergeur impose presque toujours son propre port via process.env.PORT.
-// Le 4000 n'est qu'un repli confortable pour la machine de developpement.
+app.use("/api/notes", notesRoutes);
+
+// L'ordre compte enormement: Express parcourt les middlewares dans l'ordre de declaration.
+// notFound doit donc venir apres toutes les routes, et errorHandler tout a la fin
+// puisque c'est lui qui recoit ce que les next(error) lui envoient.
+app.use(notFound);
+app.use(errorHandler);
+
 const port = process.env.PORT || 4000;
 
 try {
