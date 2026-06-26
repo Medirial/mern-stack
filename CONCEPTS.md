@@ -86,3 +86,74 @@ app.get("/api/version", (req, res) => {
 La lecture a lieu une seule fois au chargement du module, pas a chaque requete. Le `await` au
 premier niveau du fichier est autorise parce que nous sommes en module ES, c'est le meme
 mecanisme qui permettra a l'etape 02 d'ecrire `await connectDB()` avant `app.listen`.
+
+
+## 02 Connexion a MongoDB et configuration par l'environnement
+
+### Le probleme
+
+Le serveur doit savoir ou se trouve la base. Ecrire `mongodb://127.0.0.1:27017/mern-notes` dans
+le code fonctionne sur la machine de developpement et nulle part ailleurs: le jour ou l'on
+pointe vers un cluster Atlas, il faut modifier une ligne de source, la commiter, et le mot de
+passe du cluster se retrouve dans l'historique git. Il faut aussi decider quand ouvrir la
+connexion. Un serveur qui accepte des requetes alors que la base est injoignable repond 500 a
+tout, ce qui donne l'illusion d'un bug applicatif.
+
+### Le principe
+
+La configuration qui change d'une machine a l'autre sort du code et passe par des variables
+d'environnement. `dotenv` lit un fichier `.env` et remplit `process.env` au demarrage. Le `.env`
+reel n'est jamais commite, un `.env.example` versionne joue le role de modele: il documente les
+variables attendues avec des valeurs de developpement inoffensives.
+
+Pour la connexion, on applique le principe de l'echec rapide. Plutot que de laisser le serveur
+demarrer et echouer requete par requete, on tente la connexion avant `app.listen` et on arrete
+le processus avec un code de sortie non nul si elle echoue. C'est ce code de sortie que nodemon,
+Docker ou un hebergeur interpretent pour signaler ou relancer.
+
+### Dans le projet
+
+`server/.env.example` contient `PORT=4000` et `MONGODB_URI=mongodb://127.0.0.1:27017/mern-notes`,
+avec un commentaire rappelant que la meme variable accepte une chaine Atlas de la forme
+`mongodb+srv://utilisateur:motdepasse@cluster.mongodb.net/mern-notes`.
+
+`server/src/config/db.js` exporte `connectDB`. La fonction lit `process.env.MONGODB_URI`, jette
+une erreur explicite si la variable est absente au lieu de laisser `mongoose.connect` recevoir
+`undefined`, appelle `await mongoose.connect(uri)` et journalise
+`connexion.connection.host`. Afficher l'hote evite le classique consistant a croire que l'on
+travaille en local alors que le `.env` pointe encore sur un cluster distant.
+
+Dans `server/src/server.js`, `import "dotenv/config"` est la toute premiere ligne du fichier.
+Le demarrage devient un `try` autour de `await connectDB()` suivi de `app.listen`, avec un
+`catch` qui journalise le message et appelle `process.exit(1)`. La route `GET /api/health`
+renvoie desormais aussi `db: mongoose.connection.readyState === 1 ? "up" : "down"`, ce qui
+distingue un serveur qui repond d'un serveur reellement capable de lire la base.
+
+### Piege courant
+
+Placer `import "dotenv/config"` apres les autres imports. En modules ES, tous les imports d'un
+fichier sont resolus et evalues avant la premiere ligne de code du fichier, et dans l'ordre ou
+ils sont ecrits. Si `./config/db.js` est importe avant dotenv, il est evalue avant que
+`process.env` ne soit rempli. Ici cela passe inapercu, parce que `db.js` ne lit
+`process.env.MONGODB_URI` qu'a l'interieur de la fonction, donc plus tard. Mais un module qui
+lirait la variable au niveau superieur, par exemple `const uri = process.env.MONGODB_URI` en
+haut du fichier, recevrait `undefined` sans le moindre message d'erreur.
+
+### Exercice
+
+Faites echouer volontairement la connexion en mettant un port inexistant dans `MONGODB_URI`,
+par exemple `mongodb://127.0.0.1:27099/mern-notes`. Constatez le comportement, puis rendez
+l'echec plus lisible en abaissant le delai d'attente de mongoose a cinq secondes.
+
+Solution. Par defaut mongoose attend trente secondes avant de declarer le serveur introuvable,
+et pendant ce temps rien ne s'affiche, ce qui donne l'impression que le processus est fige.
+L'option `serverSelectionTimeoutMS` raccourcit cette attente.
+
+```js
+const connexion = await mongoose.connect(uri, { serverSelectionTimeoutMS: 5000 });
+```
+
+Le `catch` de `server.js` prend alors la main au bout de cinq secondes, affiche
+`Impossible de demarrer le serveur:` suivi du message de mongoose, et le processus se termine
+avec le code 1. Rien n'ecoute sur le port 4000, ce qui est exactement le comportement voulu:
+mieux vaut un serveur absent qu'un serveur qui ment.
