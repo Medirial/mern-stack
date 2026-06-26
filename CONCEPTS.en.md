@@ -244,3 +244,81 @@ const notes = await Note.find().sort({ pinned: -1, updatedAt: -1 });
 Mongoose sorts on several keys in the order they are written, and `-1` on a boolean puts `true`
 first. Remember to add `pinned` to the field list in `createNote` and `updateNote`, otherwise the
 value can never be set through the API even though the schema accepts it.
+
+
+## 04 React client and the CORS authorisation
+
+### The problem
+
+The client runs on `http://localhost:5173` and the API on `http://localhost:4000`. Same machine,
+same protocol, different ports, and that is enough for the browser to call them different origins.
+The request leaves, the server answers, and the browser throws the answer away with a console
+message about `Access-Control-Allow-Origin`. Nothing in the server logs suggests a problem, which
+makes the first encounter memorable.
+
+### The idea
+
+The same origin policy is enforced by the browser, not by the server. It is the server that must
+declare which foreign origins are allowed to read its responses, through response headers. The
+`cors` middleware writes those headers and answers the preflight `OPTIONS` request that the
+browser sends before any non trivial call. The allowed origin is read from the environment,
+because it will be a real domain in production.
+
+On the client side, Vite exposes only variables prefixed with `VITE_` to the browser bundle. That
+prefix is a safety rule: anything not prefixed stays on the build machine and cannot leak into
+shipped JavaScript.
+
+### In this project
+
+`client/package.json` pulls React and ReactDOM in `^18`, with `vite` and
+`@vitejs/plugin-react` as dev dependencies. `client/vite.config.js` pins
+`server.port` to `5173` rather than letting Vite pick a free port, because the origin must match
+exactly what the server allows. `client/index.html` contains only `<div id="root">` and a module
+script pointing at `/src/main.jsx`, which is where Vite starts building the dependency graph.
+
+`client/.env.example` holds `VITE_API_URL=http://localhost:4000/api`.
+
+On the server, `server/src/server.js` adds one line before the routes:
+
+```js
+app.use(cors({ origin: process.env.CLIENT_URL || "http://localhost:5173" }));
+```
+
+and `server/.env.example` gains `CLIENT_URL=http://localhost:5173`.
+
+`client/src/App.jsx` calls `fetch` directly inside a `useEffect` with an empty
+dependency array, stores the parsed array in a `notes` state and renders title and content. The
+call is written in the component on purpose; step 05 explains why it has to move. The root
+`package.json` gains `install:client`, `install:all` and `dev:client`; running both servers means
+opening two terminals, with no extra dependency.
+
+### Common mistake
+
+Forgetting the empty dependency array on `useEffect`. The effect then runs after every render,
+`setNotes` triggers a render, and the component loops through requests until the tab freezes.
+
+The other one is misreading the CORS error as a server bug. The server did answer, correctly, with
+a 200. Checking the network tab shows the response present but blocked, which points at headers
+rather than at the handler. Note also that in development React StrictMode mounts, unmounts and
+remounts components, so seeing the initial request twice is expected.
+
+### Exercise
+
+Display a message when the API is unreachable instead of leaving the list empty.
+
+Solution.
+
+```jsx
+const [erreur, setErreur] = useState(null);
+
+useEffect(() => {
+  fetch(`${import.meta.env.VITE_API_URL}/notes`)
+    .then((response) => response.json())
+    .then(setNotes)
+    .catch(() => setErreur("API injoignable"));
+}, []);
+```
+
+Render `erreur` above the list when it is not null. This is a first sketch of the state handling
+that step 08 formalises, and it already shows that `fetch` only rejects on a network failure, not
+on a 404 or a 500.

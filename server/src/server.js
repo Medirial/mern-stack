@@ -2,12 +2,19 @@
 // dans l'ordre des imports, donc dotenv remplit process.env avant que db.js ne soit charge.
 import "dotenv/config";
 import express from "express";
+import cors from "cors";
 import mongoose from "mongoose";
 import { connectDB } from "./config/db.js";
 import notesRoutes from "./routes/notes.routes.js";
 import { notFound, errorHandler } from "./middlewares/error.js";
 
 const app = express();
+
+// Le navigateur bloque par defaut une requete partant de http://localhost:5173 vers
+// http://localhost:4000: ce sont deux origines differentes. Ce middleware ajoute les entetes
+// qui autorisent explicitement l'origine du client. On la lit dans l'environnement plutot que
+// de l'ecrire en dur, car elle changera en production.
+app.use(cors({ origin: process.env.CLIENT_URL || "http://localhost:5173" }));
 
 // Sans ce middleware, req.body reste undefined sur les requetes POST et PUT.
 // Express ne lit pas le corps de la requete tout seul, il faut lui dire quel format attendre.
