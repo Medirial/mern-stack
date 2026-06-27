@@ -481,3 +481,75 @@ const dejaPresent = notes.some(
 Pass the result down as a prop and add it to the disabled condition of the button. This is a
 client side convenience only: a second browser tab could still create the duplicate, so a real
 guarantee would need a unique index in MongoDB, exactly as `User.email` gets one at step 09.
+
+
+## 07 Editing and deleting, the complete CRUD cycle
+
+### The problem
+
+Two operations are missing. Editing needs a place to keep the draft while the user types, because
+the note displayed comes from the parent and must not change until the save succeeds. Deleting is
+irreversible and one misplaced click destroys data. Both raise the same question: which component
+owns which piece of state.
+
+### The idea
+
+Local state belongs where it is used. Whether a row is in edit mode concerns that row alone, so it
+lives in the row. The list of notes is shared by the form, the list and every handler, so it lives
+in the parent. Keeping a draft separate from the source note is what makes Cancel possible: it
+restores the parent values without touching the network.
+
+Immutable updates apply here too. `map` rebuilds the array replacing one element, `filter`
+rebuilds it without one element, both produce a new reference that React can detect.
+
+### In this project
+
+`client/src/services/api.js` adds `updateNote(id, data)` in PUT and `deleteNote(id)`
+in DELETE. The server answers 204 on delete, so `request` returns `null` and there is nothing to
+read back.
+
+`client/src/components/NoteItem.jsx` is new. It holds `editing`, `title` and
+`content`, initialised from the note. In display mode it shows the title, the content, the update
+date formatted with `new Date(note.updatedAt).toLocaleString("fr-FR")` (the API sends an ISO
+string, not a Date), and two buttons. In edit mode it shows two controlled fields plus Save and
+Cancel. `handleCancel` copies the parent values back and leaves edit mode without any request.
+`handleDelete` guards with `window.confirm` before calling `onDelete`.
+
+`client/src/components/NoteList.jsx` now renders one `NoteItem` per note and passes
+`onUpdate` and `onDelete` through. `client/src/App.jsx` implements both handlers:
+
+```js
+setNotes(notes.map((note) => (note._id === id ? updated : note)));
+```
+
+```js
+setNotes(notes.filter((note) => note._id !== id));
+```
+
+Comparing `_id` rather than relying on position is required, since the order can change on the
+next reload.
+
+### Common mistake
+
+Lifting the edit mode into `NoteList` or `App`. It forces the parent to track which row is being
+edited, to pass that identifier down, and to reset it after every operation, for no benefit.
+
+The subtler mistake is initialising `useState(note.title)` and expecting it to follow later prop
+changes. The initial value is only read on the first render; if the parent replaces the note, the
+draft keeps the old text. Here the draft is refreshed by Cancel and by leaving edit mode, which is
+enough, but it explains why syncing state from props usually needs a `key` change or an effect.
+
+### Exercise
+
+Disable the Save button while the title field is empty, as `NoteForm` already does.
+
+Solution.
+
+```jsx
+<button type="button" onClick={handleSave} disabled={title.trim() === ""}>
+  Enregistrer
+</button>
+```
+
+Without it, saving an empty title sends the PUT, `runValidators: true` makes Mongoose reject it,
+the error middleware answers 400, and the message would be lost until step 08 adds error display.

@@ -9,7 +9,7 @@ son exercice termine.
 - [x] step-04-client-react-et-cors : client Vite et React 18, variable VITE_API_URL et middleware cors autorisant l'origine du client
 - [x] step-05-service-http-client : module services/api.js qui centralise fetch, gere le 204 et transforme les reponses en echec en exceptions
 - [x] step-06-creation-de-note : formulaire controle NoteForm, POST /api/notes et insertion de la note renvoyee en tete de l'etat local
-- [ ] step-07-edition-et-suppression : NoteItem avec mode edition local, PUT et DELETE, mise a jour de l'etat par map et filter
+- [x] step-07-edition-et-suppression : NoteItem avec mode edition local, PUT et DELETE, mise a jour de l'etat par map et filter
 - [ ] step-08-chargement-et-erreurs : etats loading, error et saving, composant StatusMessage, bouton Reessayer et blocage des doubles envois
 - [ ] step-09-inscription-et-hachage : modele User avec passwordHash, hachage bcrypt en dix tours et POST /api/auth/register repondant 409 sur doublon
 - [ ] step-10-connexion-et-jwt : POST /api/auth/login, signature d'un JWT portant sub, reponse 401 uniforme et garde sur JWT_SECRET au demarrage

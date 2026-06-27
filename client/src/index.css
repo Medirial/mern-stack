@@ -79,3 +79,10 @@ button:disabled {
   opacity: 0.5;
   cursor: not-allowed;
 }
+
+/* Les boutons d'une note restent sur une ligne, avec un peu d'air au dessus du contenu. */
+.note-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+}

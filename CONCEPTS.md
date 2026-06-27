@@ -450,3 +450,76 @@ const submitDisabled = title.trim() === "" || tropLong;
 Un `<small>{title.length} / {LONGUEUR_MAX}</small>` sous le champ rend la limite visible avant
 qu'elle ne soit atteinte. Cette verification cote client ne remplace pas celle du schema, elle
 la double: le serveur reste seul juge, puisque rien n'empeche d'appeler l'API directement.
+
+
+## 07 Edition locale et suppression, le cycle CRUD complet
+
+### Le probleme
+
+Modifier une note pose une question de placement de l'etat. Si le formulaire d'edition partage
+son etat avec la note affichee, chaque frappe modifie deja la liste, et le bouton Annuler n'a
+plus rien a restaurer. Si l'etat d'edition remonte dans le composant parent, celui-ci doit
+suivre quelle ligne est en cours de modification, ce qui complique la liste sans rien apporter.
+
+La suppression pose un autre probleme: elle est irreversible et se declenche par un seul clic,
+juste a cote du bouton Modifier.
+
+### Le principe
+
+Le brouillon d'edition est un etat local, propre a chaque element de la liste, distinct de la
+note detenue par le parent. Tant que l'utilisateur n'a pas enregistre, les deux divergent
+librement. Annuler consiste alors simplement a recopier les valeurs du parent dans le brouillon,
+sans aucun appel reseau.
+
+Pour la mise a jour de la liste apres une reponse serveur, deux operations suffisent. `map`
+reconstruit le tableau en remplacant le seul element concerne, `filter` reconstruit le tableau
+sans lui. Les deux renvoient un nouveau tableau, donc une nouvelle reference, ce que React
+attend.
+
+### Dans le projet
+
+`client/src/services/api.js` gagne `updateNote(id, data)` en `PUT` et `deleteNote(id)` en
+`DELETE`. Le commentaire du fichier rappelle que `PUT` remplace les champs envoyes, donc que
+`title` et `content` voyagent toujours ensemble meme si un seul a change, et que `DELETE` recoit
+un `204` dont `request` fait un `null`.
+
+`client/src/components/NoteItem.jsx` detient trois etats: `editing`, `title` et `content`, les
+deux derniers initialises depuis `note`. En mode lecture il affiche le titre, le contenu, la date
+formatee par `new Date(note.updatedAt).toLocaleString("fr-FR")`, et les boutons Modifier et
+Supprimer. En mode edition il affiche les deux champs controles et les boutons Enregistrer et
+Annuler. `handleCancel` recopie `note.title` et `note.content` puis referme le mode edition.
+`handleDelete` passe par `window.confirm` avant d'appeler `onDelete`.
+
+`client/src/components/NoteList.jsx` ne fait plus que distribuer un `NoteItem` par note en
+transmettant `onUpdate` et `onDelete`. `client/src/App.jsx` implemente `handleUpdate`, qui
+remplace l'element via `map` en comparant les `_id`, et `handleDelete`, qui le retire via
+`filter`.
+
+### Piege courant
+
+Croire que `useState(note.title)` se remet a jour quand la prop `note` change. L'argument de
+`useState` n'est lu qu'au premier rendu du composant, ensuite il est ignore. Tant que la cle de
+liste reste la meme, l'element n'est pas remonte et le brouillon garde son ancienne valeur. Ici
+cela ne se voit pas, parce que le brouillon est justement cense diverger. Mais si les notes
+etaient rechargees depuis le serveur, un element ouvert en edition afficherait toujours l'ancien
+texte. La parade habituelle consiste a donner au bloc d'edition une cle qui inclut `updatedAt`,
+ce qui force le remontage a chaque modification distante.
+
+### Exercice
+
+Le bouton Enregistrer accepte un titre vide, alors que le serveur repondra `400` avec un message
+de validation Mongoose peu lisible. Bloquez le cas dans le composant.
+
+Solution. La condition est la meme que dans `NoteForm`, appliquee au brouillon.
+
+```js
+const enregistrementImpossible = title.trim() === "";
+
+<button type="button" onClick={handleSave} disabled={enregistrementImpossible}>
+  Enregistrer
+</button>
+```
+
+Le controle serveur reste indispensable et il fonctionne deja: `updateNote` passe
+`runValidators: true`, la contrainte `required` du schema est donc appliquee aussi sur les mises
+a jour. Le blocage cote client ne fait qu'eviter un aller retour et un message technique.
