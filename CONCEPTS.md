@@ -378,3 +378,75 @@ try {
 Le `try` ne couvre que `fetch`, volontairement. L'etendre a la lecture du JSON et au test sur
 `response.ok` masquerait les erreurs applicatives derriere ce message reseau, et un `404`
 deviendrait un probleme de serveur injoignable.
+
+
+## 06 Formulaire controle et mise a jour de l'etat sans rechargement
+
+### Le probleme
+
+Un formulaire HTML classique envoie ses champs et recharge la page. Dans une application React,
+ce rechargement detruit tout l'etat en memoire et remet l'interface a zero, ce qui annule
+l'interet d'un client riche. Il faut donc intercepter la soumission, envoyer les donnees en
+arriere plan, et refleter le resultat dans l'interface. Se pose alors une question moins
+evidente: que doit-on afficher apres l'envoi, ce que l'utilisateur a saisi, ou ce que le serveur
+a reellement enregistre ?
+
+### Le principe
+
+Un champ controle tire sa valeur affichee de l'etat React et remonte chaque frappe par
+`onChange`. L'etat devient la seule source de verite, le DOM n'est qu'un reflet. Vider le
+formulaire apres l'envoi se reduit alors a une affectation d'etat.
+
+Pour la reponse, on insere dans la liste la note renvoyee par le serveur, pas celle saisie dans
+le formulaire. Elle seule porte l'`_id` genere par MongoDB, ainsi que `createdAt` et `updatedAt`.
+Sans `_id`, la cle de liste serait `undefined` et la premiere tentative de modification ou de
+suppression viserait `/api/notes/undefined`.
+
+Enfin, une mise a jour d'etat cree toujours une nouvelle reference. React compare les references
+pour decider s'il doit rendre a nouveau, donc `notes.push(note)` modifierait le tableau sans que
+rien ne s'affiche.
+
+### Dans le projet
+
+`client/src/services/api.js` gagne `createNote(data)`, qui appelle
+`request("/notes", { method: "POST", body: data })`. La fonction renvoie la promesse sans
+l'attendre: c'est l'appelant, qui connait son contexte React, qui decidera quoi faire du
+resultat.
+
+`client/src/components/NoteForm.jsx` detient `title` et `content` dans deux `useState`. Son
+`handleSubmit` appelle `event.preventDefault()`, puis `await onCreate({ title, content })`, puis
+remet les deux champs a la chaine vide. Le bouton est desactive tant que `title.trim() === ""`,
+ce qui reproduit cote client la contrainte `trim` du schema Mongoose et evite un aller retour
+reseau pour rien. La feuille `index.css` ajoute au passage un style pour `button:disabled`, car
+un bouton desactive invisible laisse l'utilisateur cliquer sans comprendre.
+
+`client/src/App.jsx` ajoute `handleCreate`, qui appelle `createNote`, recupere la note renvoyee
+et fait `setNotes([note, ...notes])`. Aucun `GET` complet n'est relance. `NoteForm` est rendu au
+dessus de `NoteList`. Le serveur, capable de repondre en POST depuis l'etape 03, n'est pas
+modifie.
+
+### Piege courant
+
+Oublier `event.preventDefault()`. Le symptome est spectaculaire et trompeur: la page se recharge,
+la note apparait pourtant dans la liste rechargee, et l'on conclut que tout fonctionne. En
+realite deux choses se sont produites, l'appel `fetch` et une soumission native, et toute la
+session en memoire a ete perdue. A l'etape 12, ce meme oubli deconnectera l'utilisateur a chaque
+soumission de formulaire.
+
+### Exercice
+
+Empechez la creation d'une note dont le titre depasse 120 caracteres, la limite du schema, sans
+attendre la reponse du serveur.
+
+Solution. Le compteur et la condition vivent dans le composant, la contrainte reste dupliquee
+mais avec une constante partagee dans le fichier.
+
+```js
+const LONGUEUR_MAX = 120;
+const tropLong = title.length > LONGUEUR_MAX;
+const submitDisabled = title.trim() === "" || tropLong;
+```
+
+Un `<small>{title.length} / {LONGUEUR_MAX}</small>` sous le champ rend la limite visible avant
+qu'elle ne soit atteinte. Cette verification cote client ne remplace pas celle du schema, elle
+la double: le serveur reste seul juge, puisque rien n'empeche d'appeler l'API directement.

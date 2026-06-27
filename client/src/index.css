@@ -47,3 +47,35 @@ h1 {
   margin: 0;
   white-space: pre-wrap;
 }
+
+/* Le formulaire est empile en colonne pour rester lisible sur un ecran etroit sans media query. */
+.note-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 24px;
+}
+
+input,
+textarea {
+  font: inherit;
+  padding: 8px;
+  border: 1px solid #bcccdc;
+  border-radius: 4px;
+}
+
+button {
+  font: inherit;
+  padding: 8px 14px;
+  border: 1px solid #334e68;
+  border-radius: 4px;
+  background-color: #334e68;
+  color: #ffffff;
+  cursor: pointer;
+}
+
+/* Un bouton desactive doit se voir, sinon l'utilisateur clique sans comprendre pourquoi rien ne se passe. */
+button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
