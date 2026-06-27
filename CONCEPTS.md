@@ -523,3 +523,75 @@ const enregistrementImpossible = title.trim() === "";
 Le controle serveur reste indispensable et il fonctionne deja: `updateNote` passe
 `runValidators: true`, la contrainte `required` du schema est donc appliquee aussi sur les mises
 a jour. Le blocage cote client ne fait qu'eviter un aller retour et un message technique.
+
+
+## 08 Les trois etats d'un appel asynchrone, et le quatrieme cas
+
+### Le probleme
+
+Jusqu'ici, une erreur reseau finissait dans `console.error` et l'utilisateur restait devant une
+page vide, sans savoir si les donnees arrivaient, si elles etaient absentes ou si quelque chose
+avait echoue. Ces trois situations produisent exactement le meme ecran, alors qu'elles appellent
+trois reactions differentes: attendre, creer une note, ou reessayer.
+
+Un second probleme vient du temps de reponse. Tant qu'une creation voyage, rien n'empeche
+l'utilisateur de recliquer, et deux notes identiques apparaissent.
+
+### Le principe
+
+Un appel asynchrone traverse trois etats: en cours, en echec, termine. L'interface doit pouvoir
+les distinguer, ce qui demande de les representer explicitement dans l'etat du composant. On y
+ajoute un quatrieme cas d'affichage, le succes avec zero resultat, qui n'est pas une erreur mais
+merite son propre message.
+
+On separe aussi la lecture de l'ecriture. `loading` accompagne le chargement de la liste et peut
+donc remplacer l'affichage. `saving` accompagne une ecriture et ne doit surtout pas faire
+disparaitre la liste, il sert seulement a desactiver les commandes pendant l'envoi.
+
+### Dans le projet
+
+`client/src/components/StatusMessage.jsx` est un composant de presentation minuscule qui recoit
+`type` et `children` et rend un paragraphe dont la classe est `status status-info` ou
+`status status-error` selon le type. Il evite de repeter le meme balisage a quatre endroits.
+
+`client/src/App.jsx` ajoute `loading` initialise a `true`, `error` a `null` et `saving` a
+`false`. Le chargement passe par une fonction nommee `loadNotes`, sortie du `useEffect` pour
+pouvoir etre rappelee par le bouton Reessayer. Elle suit le schema `try`, `catch` qui pose
+`err.message`, `finally` qui remet `loading` a `false`. Le commentaire du fichier explique le
+choix de `finally`: poser `loading` a `false` dans les deux branches marcherait aussi, mais on
+finirait par en oublier une.
+
+`renderContent` traite les quatre cas dans l'ordre: `loading`, puis `error` avec le bouton
+Reessayer, puis `notes.length === 0`, puis la liste. Les trois handlers d'ecriture recoivent le
+meme traitement et positionnent `saving`. `NoteForm` et `NoteItem` recoivent `saving` et
+desactivent leurs boutons, le libelle du bouton d'envoi devenant `Envoi en cours...`.
+
+### Piege courant
+
+Oublier de remettre `error` a `null` au debut de chaque appel. Un message d'erreur affiche une
+fois reste alors a l'ecran pour toujours, y compris apres un rechargement reussi, et
+l'utilisateur conclut que l'application est cassee alors qu'elle fonctionne. Le symptome inverse
+existe aussi: si `renderContent` teste `error` avant `loading`, un clic sur Reessayer affiche
+l'ancienne erreur pendant toute la duree du nouvel appel.
+
+### Exercice
+
+Le bouton Reessayer fonctionne, mais rien ne se passe si le serveur reste injoignable pendant
+plusieurs secondes: aucun retour visuel ne distingue le clic d'un bouton mort. Ajoutez un
+compteur de tentatives dans le message d'erreur.
+
+Solution. Un etat supplementaire suffit, incremente dans le `catch`.
+
+```js
+const [tentatives, setTentatives] = useState(0);
+
+// dans le catch de loadNotes
+setError(err.message);
+setTentatives((n) => n + 1);
+```
+
+Puis dans le rendu de l'erreur, on affiche le compteur entre parentheses des la deuxieme
+tentative. La forme fonctionnelle `setTentatives((n) => n + 1)` est preferable a
+`setTentatives(tentatives + 1)`:
+elle lit la valeur la plus recente au moment de la mise a jour, ce qui compte des que plusieurs
+appels peuvent se terminer dans un ordre imprevisible.

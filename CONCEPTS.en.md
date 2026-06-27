@@ -553,3 +553,80 @@ Solution.
 
 Without it, saving an empty title sends the PUT, `runValidators: true` makes Mongoose reject it,
 the error middleware answers 400, and the message would be lost until step 08 adds error display.
+
+
+## 08 Loading, error and empty states
+
+### The problem
+
+Up to now every failure ends in `console.error`. The user sees an empty page and cannot tell an
+empty notebook from a server that is down, from a request still in flight. And nothing prevents a
+double click from sending the same creation twice.
+
+### The idea
+
+An asynchronous call has more than two outcomes. There is the pending state, the failed state, the
+successful but empty state, and the successful with data state. Each one deserves its own branch
+in the render, otherwise two very different situations look identical on screen.
+
+Reads and writes deserve separate flags. A read replaces the content, so `loading` can hide the
+list. A write happens next to content that is already displayed, so `saving` must not blank the
+screen; it only disables the controls to prevent a second submission while the first is in
+flight. `finally` is the right place to clear a flag, since it runs on both branches.
+
+### In this project
+
+`client/src/components/StatusMessage.jsx` is a four line presentational component
+receiving `type` (`"info"` or `"error"`) and `children`, and applying `status status-${type}`.
+
+`client/src/App.jsx` gains `loading` (initially `true`), `error` (initially `null`)
+and `saving` (initially `false`). The initial fetch moves into a named `loadNotes` function so the
+retry button can call it again:
+
+```js
+async function loadNotes() {
+  setLoading(true);
+  setError(null);
+  try {
+    const data = await getNotes();
+    setNotes(data);
+  } catch (err) {
+    setError(err.message);
+  } finally {
+    setLoading(false);
+  }
+}
+```
+
+A `renderContent` function covers the four cases in order: loading shows
+`Chargement des notes...`, an error shows the message plus a `Reessayer` button wired to
+`loadNotes`, an empty array shows `Aucune note pour le moment`, and otherwise the list is
+rendered. `handleCreate`, `handleUpdate` and `handleDelete` follow the same shape with `saving`
+around the call, and `saving` flows down to `NoteForm` and `NoteItem`, whose buttons carry
+`disabled={saving}` and whose submit label becomes `Envoi en cours...`.
+
+### Common mistake
+
+Testing `error` before `loading`, or testing `notes.length === 0` first. Order decides what the
+user sees: with the empty check first, "no notes yet" flashes on every load and appears again when
+the server is unreachable, which is simply wrong. Loading, then error, then empty, then data.
+
+The other mistake is forgetting `setError(null)` at the start of a retry. The old message stays on
+screen next to fresh data and looks like a bug that keeps coming back.
+
+### Exercise
+
+Keep the list visible while a reload is in progress instead of replacing it with the loading
+message.
+
+Solution.
+
+```js
+if (loading && notes.length === 0) {
+  return <StatusMessage type="info">Chargement des notes...</StatusMessage>;
+}
+```
+
+Then render the list with a `disabled` or dimmed style while `loading` is true. This is the same
+reasoning that separates `saving` from `loading`: showing a spinner over existing content is
+usually less disruptive than removing the content.

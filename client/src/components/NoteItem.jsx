@@ -1,6 +1,6 @@
 import { useState } from "react";
 
-export default function NoteItem({ note, onUpdate, onDelete }) {
+export default function NoteItem({ note, saving, onUpdate, onDelete }) {
   const [editing, setEditing] = useState(false);
   const [title, setTitle] = useState(note.title);
   const [content, setContent] = useState(note.content);
@@ -40,10 +40,12 @@ export default function NoteItem({ note, onUpdate, onDelete }) {
           onChange={(event) => setContent(event.target.value)}
         />
         <div className="note-actions">
-          <button type="button" onClick={handleSave}>
+          {/* saving vient du parent et vaut vrai des qu'une ecriture est en cours, y compris
+              sur une autre note. C'est volontairement grossier, mais aucun envoi ne se croise. */}
+          <button type="button" onClick={handleSave} disabled={saving}>
             Enregistrer
           </button>
-          <button type="button" onClick={handleCancel}>
+          <button type="button" onClick={handleCancel} disabled={saving}>
             Annuler
           </button>
         </div>
@@ -59,10 +61,10 @@ export default function NoteItem({ note, onUpdate, onDelete }) {
           avant de pouvoir le formater dans la langue du navigateur. */}
       <small>Modifiee le {new Date(note.updatedAt).toLocaleString("fr-FR")}</small>
       <div className="note-actions">
-        <button type="button" onClick={() => setEditing(true)}>
+        <button type="button" onClick={() => setEditing(true)} disabled={saving}>
           Modifier
         </button>
-        <button type="button" onClick={handleDelete}>
+        <button type="button" onClick={handleDelete} disabled={saving}>
           Supprimer
         </button>
       </div>

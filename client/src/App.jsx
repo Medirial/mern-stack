@@ -2,40 +2,112 @@ import { useEffect, useState } from "react";
 import { getNotes, createNote, updateNote, deleteNote } from "./services/api.js";
 import NoteForm from "./components/NoteForm.jsx";
 import NoteList from "./components/NoteList.jsx";
+import StatusMessage from "./components/StatusMessage.jsx";
 
 export default function App() {
   const [notes, setNotes] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
+  // saving couvre les ecritures. On le distingue de loading car il ne doit pas faire disparaitre
+  // la liste affichee, seulement empecher un deuxieme envoi pendant que le premier voyage.
+  const [saving, setSaving] = useState(false);
+
+  // La fonction est nommee et sortie du useEffect pour pouvoir etre rappelee par le bouton Reessayer.
+  async function loadNotes() {
+    setLoading(true);
+    setError(null);
+    try {
+      const data = await getNotes();
+      setNotes(data);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      // finally s'execute que l'appel ait reussi ou echoue. Poser loading a false dans les deux
+      // branches fonctionnerait aussi, mais on finirait tot ou tard par oublier une branche.
+      setLoading(false);
+    }
+  }
 
   useEffect(() => {
-    getNotes()
-      .then((data) => setNotes(data))
-      .catch((error) => console.error(error));
+    loadNotes();
   }, []);
 
   async function handleCreate(data) {
-    const note = await createNote(data);
-    setNotes([note, ...notes]);
+    setSaving(true);
+    setError(null);
+    try {
+      const note = await createNote(data);
+      setNotes([note, ...notes]);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setSaving(false);
+    }
   }
 
   async function handleUpdate(id, data) {
-    const updated = await updateNote(id, data);
-    // map reconstruit le tableau en remplacant la seule note concernee. Comparer les _id
-    // est indispensable: la position dans le tableau n'a rien de garanti.
-    setNotes(notes.map((note) => (note._id === id ? updated : note)));
+    setSaving(true);
+    setError(null);
+    try {
+      const updated = await updateNote(id, data);
+      setNotes(notes.map((note) => (note._id === id ? updated : note)));
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setSaving(false);
+    }
   }
 
   async function handleDelete(id) {
-    await deleteNote(id);
-    // On ne recharge pas toute la liste apres coup: le serveur a confirme la suppression,
-    // retirer l'element localement suffit et evite un aller retour reseau.
-    setNotes(notes.filter((note) => note._id !== id));
+    setSaving(true);
+    setError(null);
+    try {
+      await deleteNote(id);
+      setNotes(notes.filter((note) => note._id !== id));
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  // Les quatre etats possibles sont traites explicitement. Une erreur avalee dans la console
+  // laisse un utilisateur devant une page vide sans savoir ce qui s'est passe.
+  function renderContent() {
+    if (loading) {
+      return <StatusMessage type="info">Chargement des notes...</StatusMessage>;
+    }
+
+    if (error) {
+      return (
+        <StatusMessage type="error">
+          {error}{" "}
+          <button type="button" onClick={loadNotes}>
+            Reessayer
+          </button>
+        </StatusMessage>
+      );
+    }
+
+    if (notes.length === 0) {
+      return <StatusMessage type="info">Aucune note pour le moment</StatusMessage>;
+    }
+
+    return (
+      <NoteList
+        notes={notes}
+        saving={saving}
+        onUpdate={handleUpdate}
+        onDelete={handleDelete}
+      />
+    );
   }
 
   return (
     <main className="app">
       <h1>Mes notes</h1>
-      <NoteForm onCreate={handleCreate} />
-      <NoteList notes={notes} onUpdate={handleUpdate} onDelete={handleDelete} />
+      <NoteForm onCreate={handleCreate} saving={saving} />
+      {renderContent()}
     </main>
   );
 }

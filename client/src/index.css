@@ -86,3 +86,17 @@ button:disabled {
   gap: 8px;
   margin-top: 10px;
 }
+
+/* Les messages d'etat reprennent le meme gabarit, seule la couleur change selon le type. */
+.status {
+  padding: 10px 14px;
+  border-radius: 4px;
+  border: 1px solid #d9e2ec;
+  background-color: #ffffff;
+}
+
+.status-error {
+  border-color: #cf1124;
+  background-color: #ffe3e3;
+  color: #8a041a;
+}

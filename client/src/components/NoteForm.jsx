@@ -1,6 +1,6 @@
 import { useState } from "react";
 
-export default function NoteForm({ onCreate }) {
+export default function NoteForm({ onCreate, saving }) {
   const [title, setTitle] = useState("");
   const [content, setContent] = useState("");
 
@@ -15,8 +15,8 @@ export default function NoteForm({ onCreate }) {
   }
 
   // On refuse le titre compose uniquement d'espaces, exactement comme le fait le trim du schema
-  // Mongoose. Verifier des deux cotes evite un aller retour reseau pour rien.
-  const submitDisabled = title.trim() === "";
+  // Mongoose. saving s'ajoute a la condition: sans lui, un double clic creerait deux notes.
+  const submitDisabled = title.trim() === "" || saving;
 
   return (
     <form className="note-form" onSubmit={handleSubmit}>
@@ -33,7 +33,7 @@ export default function NoteForm({ onCreate }) {
         onChange={(event) => setContent(event.target.value)}
       />
       <button type="submit" disabled={submitDisabled}>
-        Ajouter la note
+        {saving ? "Envoi en cours..." : "Ajouter la note"}
       </button>
     </form>
   );
