@@ -48,3 +48,14 @@ export function getNote(id) {
 export function createNote(data) {
   return request("/notes", { method: "POST", body: data });
 }
+
+// PUT remplace les champs envoyes. On transmet donc toujours title et content ensemble,
+// meme si un seul des deux a change dans le formulaire d'edition.
+export function updateNote(id, data) {
+  return request(`/notes/${id}`, { method: "PUT", body: data });
+}
+
+// Le serveur repond 204 sans corps: request renverra null, il n'y a rien a exploiter en retour.
+export function deleteNote(id) {
+  return request(`/notes/${id}`, { method: "DELETE" });
+}

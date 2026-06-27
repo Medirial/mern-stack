@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { getNotes, createNote } from "./services/api.js";
+import { getNotes, createNote, updateNote, deleteNote } from "./services/api.js";
 import NoteForm from "./components/NoteForm.jsx";
 import NoteList from "./components/NoteList.jsx";
 
@@ -13,20 +13,29 @@ export default function App() {
   }, []);
 
   async function handleCreate(data) {
-    // On insere la note renvoyee par le serveur, pas celle saisie dans le formulaire:
-    // elle seule porte l'_id, createdAt et updatedAt generes par MongoDB.
     const note = await createNote(data);
-
-    // Un nouveau tableau, jamais notes.push(...): React compare les references pour decider
-    // s'il doit rendre a nouveau, une mutation en place passerait totalement inapercue.
     setNotes([note, ...notes]);
+  }
+
+  async function handleUpdate(id, data) {
+    const updated = await updateNote(id, data);
+    // map reconstruit le tableau en remplacant la seule note concernee. Comparer les _id
+    // est indispensable: la position dans le tableau n'a rien de garanti.
+    setNotes(notes.map((note) => (note._id === id ? updated : note)));
+  }
+
+  async function handleDelete(id) {
+    await deleteNote(id);
+    // On ne recharge pas toute la liste apres coup: le serveur a confirme la suppression,
+    // retirer l'element localement suffit et evite un aller retour reseau.
+    setNotes(notes.filter((note) => note._id !== id));
   }
 
   return (
     <main className="app">
       <h1>Mes notes</h1>
       <NoteForm onCreate={handleCreate} />
-      <NoteList notes={notes} />
+      <NoteList notes={notes} onUpdate={handleUpdate} onDelete={handleDelete} />
     </main>
   );
 }
