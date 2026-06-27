@@ -42,3 +42,9 @@ export function getNotes() {
 export function getNote(id) {
   return request(`/notes/${id}`);
 }
+
+// On renvoie la promesse sans l'attendre: c'est l'appelant, qui connait son contexte React,
+// qui decidera quoi faire du resultat et de l'eventuelle erreur.
+export function createNote(data) {
+  return request("/notes", { method: "POST", body: data });
+}
