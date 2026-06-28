@@ -595,3 +595,76 @@ tentative. La forme fonctionnelle `setTentatives((n) => n + 1)` est preferable a
 `setTentatives(tentatives + 1)`:
 elle lit la valeur la plus recente au moment de la mise a jour, ce qui compte des que plusieurs
 appels peuvent se terminer dans un ordre imprevisible.
+
+
+## 09 Inscription et hachage du mot de passe
+
+### Le probleme
+
+Un compte utilisateur suppose de verifier plus tard qu'une personne connait bien son mot de
+passe. La solution naive consiste a le stocker et a comparer les chaines. Elle est
+inacceptable: une fuite de la base livre en clair les identifiants de tout le monde, et comme
+les mots de passe sont largement reutilises, la fuite deborde immediatement sur d'autres
+services. Chiffrer ne resout rien non plus, puisque le serveur devrait detenir la cle de
+dechiffrement a cote des donnees.
+
+### Le principe
+
+On stocke une empreinte, produite par une fonction a sens unique. Retrouver le mot de passe a
+partir de l'empreinte est impossible autrement qu'en essayant des candidats. Verifier consiste a
+recalculer l'empreinte du mot de passe fourni et a la comparer.
+
+Une fonction de hachage generique comme SHA-256 ne convient pas, elle est trop rapide: un
+attaquant en teste des milliards par seconde. bcrypt est concu pour etre lent, avec un cout
+reglable exprime en tours. Il integre aussi un sel aleatoire dans chaque empreinte, ce qui fait
+que deux utilisateurs ayant le meme mot de passe ont deux empreintes differentes, et rend
+inutilisables les tables precalculees.
+
+### Dans le projet
+
+`server/src/models/User.js` definit `userSchema` avec `email` (String, `required`, `unique`,
+`lowercase`, `trim`) et `passwordHash` (String, `required`), plus `timestamps`. Le champ
+s'appelle `passwordHash` et non `password`, choix delibere: chaque relecture du code rappelle ce
+qui est reellement stocke, et une ecriture en clair saute aux yeux. Les options `lowercase` et
+`trim` normalisent l'email, sans quoi deux comptes distincts pourraient coexister pour la meme
+personne.
+
+`server/src/controllers/auth.controller.js` expose `register`. Le handler verifie la presence de
+`email` et `password`, impose au moins huit caracteres, cherche un utilisateur existant avec cet
+email normalise et repond `409` le cas echeant, puis appelle `await bcrypt.hash(password, 10)`
+avant `User.create`. La reponse `201` est construite champ par champ,
+`{ user: { id, email } }`, jamais l'objet utilisateur entier.
+
+`server/src/routes/auth.routes.js` expose `POST /register` et le routeur est monte sur
+`/api/auth` dans `server.js`, avant `notFound`. Le client n'est pas modifie, la verification se
+fait par `curl`: deux inscriptions avec le meme email donnent `409`, et le document en base
+contient un hash commencant par `$2`.
+
+### Piege courant
+
+Compter sur `unique: true` pour valider l'unicite. Ce n'est pas un validateur Mongoose mais une
+demande d'index unique adressee a MongoDB. L'index est cree en arriere plan au demarrage, donc
+il peut ne pas exister encore, et surtout une violation remonte comme une erreur de duplication
+brute avec le code 11000, que `errorHandler` traduirait en `500`. D'ou le controle explicite
+dans le controleur, qui permet de repondre `409` avec un message clair. Autre piege, oublier
+`await` devant `bcrypt.hash`: la fonction renvoie une promesse, et le document enregistre
+contiendrait `[object Promise]` en guise de hash, sans la moindre erreur.
+
+### Exercice
+
+Le controle explicite de l'email existant laisse une fenetre: deux inscriptions simultanees
+peuvent passer le test toutes les deux avant qu'aucune n'ait ecrit. Traitez proprement l'erreur
+de duplication qui en resulte.
+
+Solution. MongoDB refuse la seconde ecriture grace a l'index unique, avec `error.code === 11000`.
+Il suffit de le reconnaitre dans `errorHandler` pour repondre comme le controleur.
+
+```js
+if (err.code === 11000) {
+  return res.status(409).json({ message: "Cette valeur est deja utilisee" });
+}
+```
+
+Ce cas s'ajoute avant le test sur `ValidationError`. La verification du controleur reste utile,
+elle produit un message plus precis dans le cas courant, et l'index reste la garantie de dernier
+recours puisqu'il est applique par la base elle meme.
