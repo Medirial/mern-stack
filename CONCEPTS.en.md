@@ -777,3 +777,77 @@ jwt.sign({ sub: user.id, email: user.email }, process.env.JWT_SECRET, { ... });
 `req.userEmail = payload.email`. The trade off is real: no extra read, but the value is frozen at
 signing time, so a user who changes their address keeps the old one until the token expires. That
 is exactly why step 14 reloads the user for `GET /auth/me`.
+
+
+## 11 Protected routes and note ownership
+
+### The problem
+
+Tokens are issued but the notes API still ignores them. Anyone can call `GET /api/notes` and read
+every note in the database, and `PUT /api/notes/:id` lets anyone modify a document that belongs to
+someone else. Two things are missing: checking the token, and scoping the data to its owner.
+
+### The idea
+
+Verifying a token is the same work on every protected route, which makes it a middleware. It runs
+before the handler, either rejects the request or attaches the identity to `req`, and the handlers
+below can then assume an authenticated caller.
+
+Scoping the data means the filter, not a check after the fact. Loading a document and then
+comparing its owner works, but it is one forgotten comparison away from a leak. Putting the owner
+in the query itself makes the mistake impossible: a document that does not match is simply not
+found. And "not found" is the right answer, not "forbidden", since 403 would confirm that the note
+exists.
+
+### In this project
+
+`server/src/middlewares/auth.js` exports `requireAuth`. It reads
+`req.headers.authorization`, rejects with 401 when it is absent or does not start with `Bearer `,
+slices the token off, and verifies it:
+
+```js
+const payload = jwt.verify(token, process.env.JWT_SECRET);
+req.userId = payload.sub;
+next();
+```
+
+`jwt.verify` checks both the signature and the expiry, and throws on failure, so the `catch`
+answers 401 with a session invalid or expired message.
+
+`server/src/models/Note.js` gains `owner` as a required indexed `ObjectId`
+referencing `User`. The index is not cosmetic: every read now filters on that field.
+
+`server/src/routes/notes.routes.js` places `router.use(requireAuth)` before all the
+routes, so one line closes the whole API and no route added later can be left unprotected.
+
+`server/src/controllers/notes.controller.js` applies the filter everywhere.
+`listNotes` uses `Note.find({ owner: req.userId })`, `createNote` forces `owner: req.userId` and
+never reads it from the body, and the three single document handlers switch to `findOne`,
+`findOneAndUpdate` and `findOneAndDelete` with `{ _id: req.params.id, owner: req.userId }`. Notes
+created before this step have no `owner` and must be deleted from the collection before testing.
+The client does not send a token yet, so it receives 401 until step 12.
+
+### Common mistake
+
+Reading the owner from `req.body`. A client can send anything, so trusting `req.body.owner` lets
+anyone drop a note into another account or read someone else's data. The only trustworthy source
+is the verified token.
+
+The other mistake is placing `router.use(requireAuth)` after the route declarations. Middlewares
+apply to what follows them, so the routes above stay wide open while everything looks protected.
+
+### Exercise
+
+Also expose the owner email on a note without a second request.
+
+Solution.
+
+```js
+const notes = await Note.find({ owner: req.userId })
+  .sort({ updatedAt: -1 })
+  .populate("owner", "email");
+```
+
+`populate` replaces the `ObjectId` with the referenced document, restricted here to `email`. It
+costs a second query executed by Mongoose, which is why it is worth it for a display and pointless
+here, where every note belongs to the caller anyway.
