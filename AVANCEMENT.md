@@ -14,7 +14,7 @@ son exercice termine.
 - [x] step-09-inscription-et-hachage : modele User avec passwordHash, hachage bcrypt en dix tours et POST /api/auth/register repondant 409 sur doublon
 - [x] step-10-connexion-et-jwt : POST /api/auth/login, signature d'un JWT portant sub, reponse 401 uniforme et garde sur JWT_SECRET au demarrage
 - [x] step-11-routes-protegees-serveur : middleware requireAuth, champ owner indexe sur les notes et filtrage systematique par proprietaire
-- [ ] step-12-contexte-auth-react : AuthProvider et hook useAuth, entete Authorization pose par le service, AuthForm pour connexion et inscription
+- [x] step-12-contexte-auth-react : AuthProvider et hook useAuth, entete Authorization pose par le service, AuthForm pour connexion et inscription
 - [ ] step-13-routes-protegees-client : react-router-dom, pages LoginPage, RegisterPage et NotesPage, garde ProtectedRoute avec Outlet
 - [ ] step-14-persistance-de-session : jeton conserve dans localStorage, restauration par GET /api/auth/me et deconnexion automatique sur 401
 - [ ] step-15-upload-de-fichier : multer en stockage disque, champ attachment sur la note, dossier /uploads servi en statique et apercu de l'image

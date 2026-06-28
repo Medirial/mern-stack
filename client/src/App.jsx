@@ -1,10 +1,14 @@
 import { useEffect, useState } from "react";
 import { getNotes, createNote, updateNote, deleteNote } from "./services/api.js";
+import { useAuth } from "./context/AuthContext.jsx";
+import AuthForm from "./components/AuthForm.jsx";
 import NoteForm from "./components/NoteForm.jsx";
 import NoteList from "./components/NoteList.jsx";
 import StatusMessage from "./components/StatusMessage.jsx";
 
 export default function App() {
+  const { user, token, signOut } = useAuth();
+  const [mode, setMode] = useState("login");
   const [notes, setNotes] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -28,9 +32,13 @@ export default function App() {
     }
   }
 
+  // Le chargement n'est plus declenche au montage mais a l'arrivee du jeton. Sans cette
+  // condition, un visiteur non connecte lancerait un appel voue a repondre 401.
   useEffect(() => {
-    loadNotes();
-  }, []);
+    if (token) {
+      loadNotes();
+    }
+  }, [token]);
 
   async function handleCreate(data) {
     setSaving(true);
@@ -103,9 +111,33 @@ export default function App() {
     );
   }
 
+  // Tous les hooks sont declares au dessus de ce retour anticipe: React exige que le nombre et
+  // l'ordre des hooks soient identiques a chaque rendu, un useState place apres serait ignore.
+  if (!token) {
+    return (
+      <main className="app">
+        <h1>Mes notes</h1>
+        <AuthForm
+          mode={mode}
+          onToggleMode={() => setMode(mode === "login" ? "register" : "login")}
+        />
+      </main>
+    );
+  }
+
   return (
     <main className="app">
-      <h1>Mes notes</h1>
+      <header className="topbar">
+        <h1>Mes notes</h1>
+        <div className="topbar-user">
+          {/* Le jeton ne vit qu'en memoire pour l'instant: recharger la page deconnecte.
+              La persistance dans localStorage viendra a l'etape 14. */}
+          <span>{user.email}</span>
+          <button type="button" onClick={signOut}>
+            Deconnexion
+          </button>
+        </div>
+      </header>
       <NoteForm onCreate={handleCreate} saving={saving} />
       {renderContent()}
     </main>
