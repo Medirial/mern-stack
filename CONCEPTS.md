@@ -742,3 +742,89 @@ rattrape et repond `401 { message: "Session invalide ou expiree" }`. Le client d
 reagira a ce `401` en purgeant le stockage et en renvoyant vers la page de connexion. Une duree
 courte se paie donc en reconnexions frequentes, ce que les applications reelles compensent par
 un jeton de rafraichissement, hors perimetre de ce cours.
+
+
+## 11 Verifier le jeton et cloisonner les donnees par utilisateur
+
+### Le probleme
+
+Le serveur sait delivrer un jeton, mais l'API des notes reste ouverte a tous et la collection est
+commune: chaque utilisateur voit et modifie les notes de tout le monde. Deux manques distincts se
+cumulent. L'authentification, savoir qui envoie la requete, et l'autorisation, decider a quelles
+donnees cette personne a droit. Traiter la premiere sans la seconde donnerait une API ou tout
+utilisateur connecte accede a tout.
+
+Repeter la verification dans chaque handler serait par ailleurs la garantie d'oublier la route
+ajoutee dans six mois.
+
+### Le principe
+
+Un middleware est une fonction placee devant les handlers, qui inspecte la requete, l'enrichit et
+appelle `next`, ou repond immediatement et arrete la chaine. C'est le bon endroit pour verifier
+un jeton: une seule ligne `router.use(...)` protege toutes les routes du routeur, presentes et
+futures.
+
+Pour le cloisonnement, la regle est de faire descendre l'identite dans le filtre de chaque
+requete base, plutot que de charger un document puis de comparer apres coup. Le filtre porte
+l'autorisation, donc une note appartenant a quelqu'un d'autre est simplement introuvable.
+Repondre `404` plutot que `403` est delibere: un `403` confirmerait l'existence de la ressource.
+
+### Dans le projet
+
+`server/src/middlewares/auth.js` exporte `requireAuth`. Il lit `req.headers.authorization`,
+refuse en `401` si l'entete est absente ou ne commence pas par `Bearer `, extrait le jeton, le
+passe a `jwt.verify` dans un `try/catch`, pose `req.userId = payload.sub` et appelle `next()`.
+En cas d'echec il repond `401 { message: "Session invalide ou expiree" }`.
+
+`server/src/models/Note.js` gagne `owner`, un `ObjectId` avec `ref: "User"`, `required: true` et
+`index: true`. L'index sert a toutes les lectures, puisqu'elles filtrent desormais sur ce champ.
+
+`server/src/routes/notes.routes.js` place `router.use(requireAuth)` avant toutes les routes.
+Dans `server/src/controllers/notes.controller.js`, `listNotes` filtre sur `{ owner: req.userId }`,
+`createNote` force `owner: req.userId` sans jamais lire `req.body.owner`, et `getNote`,
+`updateNote` et `deleteNote` passent a `findOne`, `findOneAndUpdate` et `findOneAndDelete` avec
+le filtre `{ _id: req.params.id, owner: req.userId }`.
+
+Attention avant de tester: les notes creees aux etapes precedentes n'ont pas de champ `owner` et
+n'apparaitront plus jamais. Videz la collection `notes`. Le client, qui n'envoie pas encore de
+jeton, recevra des `401` jusqu'a l'etape 12.
+
+### Piege courant
+
+Accepter `owner` depuis le corps de la requete, par exemple en ecrivant
+`Note.create({ ...req.body, owner: req.userId })`. L'ordre des cles fait que `req.userId`
+l'emporte ici, mais inverser les deux lignes suffirait a laisser n'importe quel client deposer
+une note dans le compte d'un autre. La regle est simple: une donnee qui porte une autorisation ne
+vient jamais du client, elle vient du jeton verifie. Second piege, l'extraction du jeton avec
+`header.split(" ")[1]`, qui casse silencieusement si l'entete contient un espace en trop. Le code
+livre utilise `header.slice("Bearer ".length)` apres avoir verifie le prefixe.
+
+### Exercice
+
+`requireAuth` ne pose que `req.userId`, donc un handler qui voudrait afficher l'email doit
+recharger l'utilisateur lui meme. Ajoutez un middleware optionnel qui attache l'utilisateur
+complet a la requete, sans remplacer `requireAuth`.
+
+Solution. On le declare a part et on le place apres `requireAuth`, uniquement sur les routes qui
+en ont besoin.
+
+```js
+import User from "../models/User.js";
+
+export async function loadUser(req, res, next) {
+  try {
+    const user = await User.findById(req.userId).select("-passwordHash");
+    if (!user) {
+      return res.status(401).json({ message: "Session invalide ou expiree" });
+    }
+    req.user = user;
+    next();
+  } catch (error) {
+    next(error);
+  }
+}
+```
+
+Le `.select("-passwordHash")` exclut le hash de la lecture, ce qui evite qu'il ne circule par
+inadvertance. Ce middleware coute une lecture en base par requete, raison pour laquelle il reste
+optionnel: `requireAuth` seul suffit partout ou l'identifiant est la seule information utile.

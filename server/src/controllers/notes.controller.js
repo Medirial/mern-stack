@@ -6,7 +6,7 @@ import Note from "../models/Note.js";
 
 export async function listNotes(req, res, next) {
   try {
-    const notes = await Note.find().sort({ updatedAt: -1 });
+    const notes = await Note.find({ owner: req.userId }).sort({ updatedAt: -1 });
     res.json(notes);
   } catch (error) {
     next(error);
@@ -15,7 +15,9 @@ export async function listNotes(req, res, next) {
 
 export async function getNote(req, res, next) {
   try {
-    const note = await Note.findById(req.params.id);
+    // findOne avec les deux criteres plutot que findById suivi d'une comparaison: la note d'un
+    // autre utilisateur renvoie donc 404 et non 403, ce qui ne revele meme pas son existence.
+    const note = await Note.findOne({ _id: req.params.id, owner: req.userId });
     if (!note) {
       return res.status(404).json({ message: "Note introuvable" });
     }
@@ -31,7 +33,10 @@ export async function createNote(req, res, next) {
     // acceptes, sinon un client curieux pourrait tenter d'ecrire des proprietes non prevues.
     const note = await Note.create({
       title: req.body.title,
-      content: req.body.content
+      content: req.body.content,
+      // owner vient du jeton verifie, jamais du corps de la requete. Faire confiance a un
+      // req.body.owner permettrait a n'importe qui de deposer une note dans le compte d'un autre.
+      owner: req.userId
     });
     res.status(201).json(note);
   } catch (error) {
@@ -41,8 +46,8 @@ export async function createNote(req, res, next) {
 
 export async function updateNote(req, res, next) {
   try {
-    const note = await Note.findByIdAndUpdate(
-      req.params.id,
+    const note = await Note.findOneAndUpdate(
+      { _id: req.params.id, owner: req.userId },
       { title: req.body.title, content: req.body.content },
       // new renvoie le document apres modification et non la version d'avant.
       // runValidators est indispensable: par defaut les validateurs du schema sont ignores
@@ -60,7 +65,7 @@ export async function updateNote(req, res, next) {
 
 export async function deleteNote(req, res, next) {
   try {
-    const note = await Note.findByIdAndDelete(req.params.id);
+    const note = await Note.findOneAndDelete({ _id: req.params.id, owner: req.userId });
     if (!note) {
       return res.status(404).json({ message: "Note introuvable" });
     }

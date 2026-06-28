@@ -15,6 +15,15 @@ const noteSchema = new mongoose.Schema(
     content: {
       type: String,
       default: ""
+    },
+    // Le proprietaire est obligatoire: une note sans owner serait invisible pour tout le monde
+    // et impossible a rattacher apres coup. L'index accelere le filtrage, qui a lieu sur chaque
+    // requete de liste puisque toutes les lectures sont desormais restreintes a un utilisateur.
+    owner: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      required: true,
+      index: true
     }
   },
   // timestamps ajoute et maintient createdAt et updatedAt tout seul.

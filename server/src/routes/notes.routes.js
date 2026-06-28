@@ -6,8 +6,13 @@ import {
   updateNote,
   deleteNote
 } from "../controllers/notes.controller.js";
+import { requireAuth } from "../middlewares/auth.js";
 
 const router = express.Router();
+
+// router.use place le middleware devant toutes les routes declarees ensuite. Une seule ligne
+// ferme donc l'API entiere, et on ne risque pas d'oublier de proteger une route ajoutee plus tard.
+router.use(requireAuth);
 
 // Un routeur est une mini application montee sur un prefixe. Les chemins ecrits ici sont
 // donc relatifs: "/" correspondra a /api/notes une fois le routeur monte dans server.js.
