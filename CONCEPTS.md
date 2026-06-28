@@ -668,3 +668,77 @@ if (err.code === 11000) {
 Ce cas s'ajoute avant le test sur `ValidationError`. La verification du controleur reste utile,
 elle produit un message plus precis dans le cas courant, et l'index reste la garantie de dernier
 recours puisqu'il est applique par la base elle meme.
+
+
+## 10 Connexion et emission d'un jeton signe
+
+### Le probleme
+
+HTTP est sans memoire. Le serveur qui vient de verifier un mot de passe ne se souviendra de rien
+a la requete suivante. Redemander les identifiants a chaque appel est hors de question, et les
+conserver cote client pour les rejouer reviendrait a les exposer en permanence. Il faut donc un
+element de preuve, delivre une fois a la connexion, que le client presentera ensuite, et que le
+serveur pourra verifier sans consulter d'etat conserve entre les requetes.
+
+### Le principe
+
+Un JSON Web Token est un objet JSON accompagne d'une signature calculee avec une cle secrete
+detenue par le serveur. Le contenu, appele charge utile, n'est pas chiffre: n'importe qui peut
+le decoder et le lire. Ce qu'un tiers ne peut pas faire, c'est en fabriquer un dont la signature
+correspond, ni modifier un jeton existant sans invalider sa signature.
+
+Deux consequences pratiques. On ne met dans un jeton rien qui doive rester secret, seulement un
+identifiant. Et la duree de validite est inscrite dans le jeton lui meme, ce qui borne les
+degats en cas de vol, puisque le serveur ne tient aucune liste de jetons revocables.
+
+Une regle de securite s'ajoute cote reponses: un email inconnu et un mot de passe faux doivent
+produire exactement la meme reponse. Les distinguer transformerait le formulaire de connexion en
+outil pour savoir qui possede un compte.
+
+### Dans le projet
+
+`jsonwebtoken` rejoint les dependances, et `JWT_SECRET` puis `JWT_EXPIRES_IN=7d` rejoignent
+`server/.env.example`, avec un commentaire indiquant que le secret doit etre long, aleatoire et
+different en production.
+
+Dans `server/src/controllers/auth.controller.js`, la fonction interne `signToken(user)` retourne
+`jwt.sign({ sub: user.id }, process.env.JWT_SECRET, { expiresIn: process.env.JWT_EXPIRES_IN || "7d" })`.
+La cle `sub`, pour subject, est la convention pour l'identifiant du titulaire.
+
+Le handler `login` cherche l'utilisateur par email normalise, compare avec
+`await bcrypt.compare(password, user.passwordHash)`, et renvoie dans les deux cas d'echec le
+meme `401 { message: "Identifiants invalides" }`. En cas de succes il repond
+`{ token, user: { id, email } }`. `register` renvoie desormais le meme couple, de sorte que
+l'inscription connecte directement.
+
+`POST /login` rejoint `server/src/routes/auth.routes.js`. Dans `server/src/server.js`, une garde
+verifie au demarrage que `process.env.JWT_SECRET` est defini et arrete le processus sinon. Le
+client reste inchange a cette etape.
+
+### Piege courant
+
+Croire qu'un JWT est confidentiel parce qu'il ressemble a une suite de caracteres illisible. Ce
+n'est que du base64: coller un jeton dans n'importe quel decodeur affiche la charge utile en
+clair. Y placer un email, un role ou pire un mot de passe revient a le publier. Deuxieme piege,
+un secret par defaut ecrit dans le code, du type `process.env.JWT_SECRET || "dev"`. Il permet de
+demarrer sans configuration, et le jour ou la variable manque en production, le serveur signe
+tous les jetons avec un secret public connu de quiconque a lu le depot. D'ou la garde qui arrete
+le processus plutot qu'un repli silencieux.
+
+### Exercice
+
+Un jeton valable sept jours reste utilisable une semaine s'il est vole. Reduisez la duree a une
+heure et observez ce que recoit le client une fois le delai passe.
+
+Solution. Il suffit de changer la valeur dans `server/.env`, sans toucher au code puisqu'elle est
+lue depuis l'environnement.
+
+```
+JWT_EXPIRES_IN=1h
+```
+
+Au dela du delai, `jwt.verify` leve une `TokenExpiredError`. Le middleware de l'etape 11 la
+rattrape et repond `401 { message: "Session invalide ou expiree" }`. Le client de l'etape 14
+reagira a ce `401` en purgeant le stockage et en renvoyant vers la page de connexion. Une duree
+courte se paie donc en reconnexions frequentes, ce que les applications reelles compensent par
+un jeton de rafraichissement, hors perimetre de ce cours.

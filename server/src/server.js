@@ -41,6 +41,15 @@ app.use(errorHandler);
 
 const port = process.env.PORT || 4000;
 
+// Sans secret, jwt.sign echouerait a la premiere connexion et le serveur repondrait 500 sans
+// que rien n'explique pourquoi. On prefere refuser de demarrer, tout de suite et clairement.
+if (!process.env.JWT_SECRET) {
+  console.error(
+    "La variable JWT_SECRET est absente. Copiez server/.env.example vers server/.env et renseignez-la."
+  );
+  process.exit(1);
+}
+
 try {
   await connectDB();
   app.listen(port, () => {
