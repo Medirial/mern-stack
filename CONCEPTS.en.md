@@ -705,3 +705,75 @@ if (!emailValide) {
 
 Place it next to the length check. This kind of pattern only filters obvious typos; the only real
 proof that an address exists is sending a message to it and waiting for a confirmation click.
+
+
+## 10 Login and issuing a JWT
+
+### The problem
+
+Accounts exist but nothing carries an identity from one request to the next. HTTP has no memory:
+each call arrives alone, with no notion of who sent it. Asking for the email and the password on
+every request is obviously out of the question, and keeping a session table in memory would break
+as soon as the server restarts or runs in two processes.
+
+### The idea
+
+A JSON Web Token is a small self describing string signed with a server secret. It contains a
+payload, a header and a signature. The client stores it and sends it back on every request; the
+server verifies the signature and knows who is calling, without storing anything.
+
+Two properties deserve attention. A JWT is signed, not encrypted: anyone can decode and read the
+payload, so nothing confidential goes in it. And it stays valid until it expires, since there is
+no server side record to revoke, which is why the expiry is kept short.
+
+### In this project
+
+`server/.env.example` adds `JWT_SECRET` and `JWT_EXPIRES_IN=7d`, with a comment
+stating that the secret must be long, random and different in production, because whoever knows it
+can forge a valid token for any account.
+
+`server/src/controllers/auth.controller.js` adds a private helper:
+
+```js
+function signToken(user) {
+  return jwt.sign({ sub: user.id }, process.env.JWT_SECRET, {
+    expiresIn: process.env.JWT_EXPIRES_IN || "7d"
+  });
+}
+```
+
+`sub`, for subject, is the conventional claim for the token holder. The `login` handler looks the
+user up by normalised email, compares with `await bcrypt.compare(password, user.passwordHash)`,
+and answers the exact same `401 { message: "Identifiants invalides" }` for an unknown email and
+for a wrong password. Distinguishing the two would turn the login form into a tool for discovering
+which addresses have an account here.
+
+On success it returns `{ token, user: { id, email } }`, and `register` now returns the same pair,
+so signing up logs you in directly. `POST /login` joins the auth router.
+`server/src/server.js` refuses to start when `JWT_SECRET` is missing: without it,
+`jwt.sign` would fail on the first login with an opaque 500. The client is unchanged.
+
+### Common mistake
+
+Putting sensitive data in the payload, such as a role that the client could read, or worse, the
+password hash. Paste any token into a decoder and the payload appears in clear text. Only put
+identifiers there.
+
+Second mistake: a short, guessable or committed secret. A secret of `secret` means anyone can
+craft a token with any `sub` and impersonate every user. Third: assuming a token can be cancelled.
+Signing out only removes it from the client; the token itself stays valid until it expires.
+
+### Exercise
+
+Add the email to the token payload and read it back without a database call.
+
+Solution.
+
+```js
+jwt.sign({ sub: user.id, email: user.email }, process.env.JWT_SECRET, { ... });
+```
+
+`jwt.verify` then returns `{ sub, email, iat, exp }` and the middleware of step 11 could set
+`req.userEmail = payload.email`. The trade off is real: no extra read, but the value is frozen at
+signing time, so a user who changes their address keeps the old one until the token expires. That
+is exactly why step 14 reloads the user for `GET /auth/me`.

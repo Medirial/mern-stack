@@ -12,7 +12,7 @@ exercise completed.
 - [x] step-07-edition-et-suppression : NoteItem with a local edit mode, confirmed deletion, and update and delete handlers in App
 - [x] step-08-chargement-et-erreurs : loading, error and saving states, a reusable loadNotes with a retry button, and a StatusMessage component
 - [x] step-09-inscription-et-hachage : User model storing passwordHash, register handler with bcrypt hashing and a 409 on duplicate email
-- [ ] step-10-connexion-et-jwt : login handler comparing the hash and signing a JWT, register returning a token too, JWT_SECRET checked at startup
+- [x] step-10-connexion-et-jwt : login handler comparing the hash and signing a JWT, register returning a token too, JWT_SECRET checked at startup
 - [ ] step-11-routes-protegees-serveur : requireAuth middleware reading the Bearer token, owner field on notes, every query scoped to the current user
 - [ ] step-12-contexte-auth-react : AuthProvider holding user and token, setAuthToken pushing the token into the HTTP service, AuthForm for login and signup
 - [ ] step-13-routes-protegees-client : react-router-dom pages, ProtectedRoute guarding /notes with Outlet, App reduced to the route table
