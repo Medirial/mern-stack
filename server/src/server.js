@@ -6,6 +6,7 @@ import cors from "cors";
 import mongoose from "mongoose";
 import { connectDB } from "./config/db.js";
 import notesRoutes from "./routes/notes.routes.js";
+import authRoutes from "./routes/auth.routes.js";
 import { notFound, errorHandler } from "./middlewares/error.js";
 
 const app = express();
@@ -29,6 +30,7 @@ app.get("/api/health", (req, res) => {
   });
 });
 
+app.use("/api/auth", authRoutes);
 app.use("/api/notes", notesRoutes);
 
 // L'ordre compte enormement: Express parcourt les middlewares dans l'ordre de declaration.

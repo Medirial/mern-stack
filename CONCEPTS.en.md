@@ -630,3 +630,78 @@ if (loading && notes.length === 0) {
 Then render the list with a `disabled` or dimmed style while `loading` is true. This is the same
 reasoning that separates `saving` from `loading`: showing a spinner over existing content is
 usually less disruptive than removing the content.
+
+
+## 09 Registration and password hashing
+
+### The problem
+
+Every note in the collection belongs to everyone. Adding accounts means storing passwords, and a
+stored password is a liability: databases leak, backups get copied, developers read documents in a
+shell. Storing what the user typed is never acceptable, and encrypting it is barely better since
+whoever holds the key holds every password.
+
+### The idea
+
+A password is not stored, it is hashed. A hash function is one way: from the password it produces a
+fixed string, and from that string nothing brings the password back. Verification works by hashing
+the submitted password again and comparing the results, which is why a login check never needs the
+original value.
+
+`bcrypt` adds two things a plain hash lacks. It generates a random salt per password, so two
+identical passwords produce different hashes and precomputed tables are useless. And it is
+deliberately slow, with a configurable cost, so brute force costs real time. The salt travels
+inside the resulting string, which is why `bcrypt.compare` needs nothing else.
+
+### In this project
+
+`server/src/models/User.js` declares `email` as required, unique, lowercase and
+trimmed, and `passwordHash` as a required String, with timestamps. `lowercase` and `trim`
+normalise before writing; without them `" Alice@Mail.fr "` and `"alice@mail.fr"` would coexist as
+two accounts. The field is named `passwordHash`, not `password`, so that every reading of the code
+states what is really stored and an accidental plaintext write stands out.
+
+`server/src/controllers/auth.controller.js` implements `register`. It rejects a
+missing email or password with 400, imposes at least 8 characters, looks for an existing user with
+`User.findOne({ email: email.toLowerCase().trim() })` and answers 409 if there is one, then:
+
+```js
+const passwordHash = await bcrypt.hash(password, 10);
+const user = await User.create({ email, passwordHash });
+
+res.status(201).json({ user: { id: user.id, email: user.email } });
+```
+
+The cost of 10 is the usual compromise. The response is built field by field: returning the
+document would expose `passwordHash`.
+
+`server/src/routes/auth.routes.js` exposes `POST /register` and is mounted on
+`/api/auth` in `server.js`. The client is untouched; check with `curl` that a second registration
+with the same email answers 409 and that the stored hash starts with `$2`.
+
+### Common mistake
+
+Trusting `unique: true` as a validator. It is not one, it asks MongoDB for a unique index, the
+index is built in the background, and a duplicate surfaces as a raw driver error with code 11000
+rather than a clean 409. The explicit `findOne` check in the controller is what produces the
+readable answer.
+
+The other mistake is returning the user document as is. `res.json(user)` ships the hash to the
+browser, where it has no business being.
+
+### Exercise
+
+Reject an email that does not look like an address before touching the database.
+
+Solution.
+
+```js
+const emailValide = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
+
+if (!emailValide) {
+  return res.status(400).json({ message: "Adresse email invalide" });
+}
+```
+
+Place it next to the length check. This kind of pattern only filters obvious typos; the only real
+proof that an address exists is sending a message to it and waiting for a confirmation click.
