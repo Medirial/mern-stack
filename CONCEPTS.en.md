@@ -851,3 +851,75 @@ const notes = await Note.find({ owner: req.userId })
 `populate` replaces the `ObjectId` with the referenced document, restricted here to `email`. It
 costs a second query executed by Mongoose, which is why it is worth it for a display and pointless
 here, where every note belongs to the caller anyway.
+
+
+## 12 React authentication context
+
+### The problem
+
+The server now answers 401 to everything. The client needs to log in, keep the token, attach it to
+every request and let several components know whether a user is signed in. Passing `user` and
+`token` down through props would thread them through components that have no interest in them,
+and the HTTP service is not a component at all, so it cannot read a hook.
+
+### The idea
+
+Context solves the sharing part. A provider holds the state at the top of the tree and any
+descendant reads it directly, whatever the depth. A custom hook wraps `useContext` and throws when
+called outside the provider, which turns a confusing null dereference into a precise message.
+
+The service part is solved differently. Since `api.js` is a plain module, the token is stored in a
+module level variable and the context pushes it in through an exported setter. One place adds the
+header, so it can never be forgotten on a call.
+
+### In this project
+
+`client/src/services/api.js` adds `let authToken = null`, an exported
+`setAuthToken(token)`, and inside `request`:
+
+```js
+if (authToken) {
+  config.headers.Authorization = `Bearer ${authToken}`;
+}
+```
+
+It also adds `login(credentials)` and `register(credentials)` posting to `/auth/login` and
+`/auth/register`.
+
+`client/src/context/AuthContext.jsx` defines `AuthProvider`, holding `user` and
+`token`, and a private `appliquerSession` that calls `setAuthToken`, `setToken` and `setUser`. Two
+destinations receive the token on purpose: the service, so it goes out on the wire, and React
+state, so the interface re renders. Missing the first gives 401s, missing the second leaves the
+login form on screen after a successful login. `signIn` and `signUp` call the service then apply
+the session, `signOut` resets all three. `useAuth` throws when the context is `null`.
+
+`client/src/components/AuthForm.jsx` is a single controlled form for both modes: a
+`mode` prop of `"login"` or `"register"` picks the label and the action, the error message from the
+API is displayed through `StatusMessage`, and a text button toggles between the two modes.
+
+`client/src/main.jsx` wraps `App` in `AuthProvider`, and `App.jsx` shows `AuthForm`
+when `token` is null, otherwise the notes interface with the email and a sign out button. The token
+lives in memory only: reloading the page signs you out, which step 14 fixes.
+
+### Common mistake
+
+Declaring hooks after an early return. In `App.jsx` every `useState` and `useEffect` sits above the
+`if (!token)` branch, because React requires the same hooks in the same order on every render. A
+`useState` placed after a conditional return breaks as soon as the condition flips.
+
+The other mistake is reading `user.email` while `user` is still null, during the render that
+follows sign out but precedes the redirect.
+
+### Exercise
+
+Expose an `isAuthenticated` boolean from the context instead of testing `token` everywhere.
+
+Solution.
+
+```js
+const value = { user, token, isAuthenticated: token !== null, signIn, signUp, signOut };
+```
+
+Consumers then read `const { isAuthenticated } = useAuth()`. The benefit is not the shorter test
+but the single definition: at step 14, being authenticated will also require the session check to
+be finished, and only one line will need to change.

@@ -1,12 +1,15 @@
 import React from "react";
 import ReactDOM from "react-dom/client";
 import App from "./App.jsx";
+import { AuthProvider } from "./context/AuthContext.jsx";
 import "./index.css";
 
-// StrictMode n'existe qu'en developpement: il monte, demonte puis remonte les composants pour
-// faire ressortir les effets mal nettoyes. Un double appel reseau au demarrage est donc normal ici.
+// AuthProvider enveloppe App et non l'inverse: un contexte n'est lisible que par les composants
+// situes sous son fournisseur. Le placer ici, a la racine, le rend accessible partout.
 ReactDOM.createRoot(document.getElementById("root")).render(
   <React.StrictMode>
-    <App />
+    <AuthProvider>
+      <App />
+    </AuthProvider>
   </React.StrictMode>
 );

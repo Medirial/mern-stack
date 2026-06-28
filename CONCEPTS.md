@@ -828,3 +828,86 @@ export async function loadUser(req, res, next) {
 Le `.select("-passwordHash")` exclut le hash de la lecture, ce qui evite qu'il ne circule par
 inadvertance. Ce middleware coute une lecture en base par requete, raison pour laquelle il reste
 optionnel: `requireAuth` seul suffit partout ou l'identifiant est la seule information utile.
+
+
+## 12 Contexte React et transport du jeton
+
+### Le probleme
+
+Le serveur exige maintenant un jeton, le client n'en envoie aucun, et toutes les requetes vers
+`/api/notes` repondent `401`. Deux questions se posent en meme temps. Ou vit le jeton cote
+client, sachant que le formulaire de connexion, la barre superieure et la liste des notes en ont
+besoin, mais qu'ils sont disperses dans l'arbre des composants ? Et comment le joindre a chaque
+requete sans le passer en argument a toutes les fonctions du service ?
+
+Faire descendre `token` et `user` de props en props fonctionnerait, au prix de composants
+intermediaires qui recoivent des donnees dont ils n'ont aucun usage.
+
+### Le principe
+
+Un contexte React cree un canal direct entre un fournisseur et n'importe quel descendant, sans
+traverser les composants intermediaires. On y place non seulement les donnees, mais aussi les
+actions qui les modifient, ce qui evite que chaque consommateur ne reinvente la sequence de
+connexion.
+
+Pour le service HTTP, le contexte ne convient pas: `api.js` n'est pas un composant et n'a aucun
+moyen de lire un contexte. Le jeton y vit donc dans une variable de module, alimentee par le
+contexte via une fonction exportee. Les deux emplacements sont complementaires: la variable de
+module sert a envoyer l'entete, l'etat React sert a declencher un nouveau rendu.
+
+### Dans le projet
+
+`client/src/services/api.js` ajoute `let authToken = null`, la fonction exportee
+`setAuthToken(token)`, et dans `request` un `if (authToken)` qui pose
+`config.headers.Authorization`. Un seul endroit ajoute l'entete, donc aucun appel ne peut
+l'oublier. Les fonctions `login(credentials)` et `register(credentials)` appellent
+`/auth/login` et `/auth/register` en `POST`.
+
+`client/src/context/AuthContext.jsx` definit `AuthProvider`, qui detient `user` et `token`. Sa
+fonction interne `appliquerSession(data)` appelle `setAuthToken`, `setToken` et `setUser`, et
+elle est partagee par `signIn` et `signUp`. `signOut` remet les trois a `null`. Le hook `useAuth`
+lit le contexte et jette une erreur explicite s'il vaut `null`, c'est-a-dire si le composant est
+place hors du provider.
+
+`client/src/components/AuthForm.jsx` est un formulaire unique pour les deux modes: la prop `mode`
+vaut `"login"` ou `"register"` et choisit le libelle et la fonction appelee. Il affiche le
+message d'erreur renvoye par l'API, qui est lisible precisement parce que `api.js` normalise les
+erreurs depuis l'etape 05.
+
+`client/src/main.jsx` enveloppe `App` dans `AuthProvider`. `client/src/App.jsx` affiche
+`AuthForm` quand `token` est `null`, sinon l'interface des notes avec l'email et un bouton
+Deconnexion, et son `useEffect` depend desormais de `token`. Le jeton n'est conserve qu'en
+memoire: un rechargement de page deconnecte, ce que corrigera l'etape 14.
+
+### Piege courant
+
+Mettre a jour le service sans mettre a jour l'etat, ou l'inverse. Oublier `setAuthToken` donne
+une interface qui affiche les notes mais recoit des `401` sur chaque appel. Oublier `setToken`
+laisse l'interface bloquee sur le formulaire de connexion alors que les requetes passeraient. Le
+code livre les regroupe dans `appliquerSession` pour rendre l'oubli impossible. Piege voisin:
+declarer `const value = { user, token, signIn, signUp, signOut }` recree un objet a chaque rendu
+du provider, ce qui fait rendre a nouveau tous les consommateurs. C'est sans consequence a cette
+echelle, mais c'est ce que `useMemo` sert a corriger sur une application plus grande.
+
+### Exercice
+
+Ajoutez au contexte un booleen `estConnecte`, pour que les composants n'aient plus a tester
+`token !== null` eux memes.
+
+Solution. La valeur se derive de l'etat existant, elle ne demande aucun `useState`
+supplementaire.
+
+```js
+const value = {
+  user,
+  token,
+  estConnecte: token !== null,
+  signIn,
+  signUp,
+  signOut
+};
+```
+
+Le point important est de ne pas creer un second etat qu'il faudrait tenir synchronise avec
+`token`. Une valeur derivable se calcule, elle ne se stocke pas: deux sources de verite pour la
+meme information finissent toujours par diverger.

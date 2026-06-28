@@ -14,7 +14,7 @@ exercise completed.
 - [x] step-09-inscription-et-hachage : User model storing passwordHash, register handler with bcrypt hashing and a 409 on duplicate email
 - [x] step-10-connexion-et-jwt : login handler comparing the hash and signing a JWT, register returning a token too, JWT_SECRET checked at startup
 - [x] step-11-routes-protegees-serveur : requireAuth middleware reading the Bearer token, owner field on notes, every query scoped to the current user
-- [ ] step-12-contexte-auth-react : AuthProvider holding user and token, setAuthToken pushing the token into the HTTP service, AuthForm for login and signup
+- [x] step-12-contexte-auth-react : AuthProvider holding user and token, setAuthToken pushing the token into the HTTP service, AuthForm for login and signup
 - [ ] step-13-routes-protegees-client : react-router-dom pages, ProtectedRoute guarding /notes with Outlet, App reduced to the route table
 - [ ] step-14-persistance-de-session : token stored in localStorage, GET /auth/me restoring the user at startup, automatic sign out on any 401
 - [ ] step-15-upload-de-fichier : multer disk storage with size and type limits, attachment field on notes, uploads served statically and displayed

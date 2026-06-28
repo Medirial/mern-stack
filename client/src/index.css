@@ -100,3 +100,47 @@ button:disabled {
   background-color: #ffe3e3;
   color: #8a041a;
 }
+
+/* La barre du haut aligne le titre et le bloc utilisateur sur une meme ligne, avec un retour
+   a la ligne automatique si l'ecran est trop etroit. */
+.topbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.topbar-user {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 0.9rem;
+}
+
+.auth-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-width: 360px;
+  margin: 32px auto;
+  background-color: #ffffff;
+  border: 1px solid #d9e2ec;
+  border-radius: 6px;
+  padding: 20px;
+}
+
+.auth-form h2 {
+  margin: 0;
+  font-size: 1.2rem;
+}
+
+/* Un vrai bouton deguise en lien: on garde l'element button pour l'accessibilite au clavier
+   plutot que de detourner une balise a href="#" qui n'irait nulle part. */
+.link-button {
+  background: none;
+  border: none;
+  color: #334e68;
+  text-decoration: underline;
+  padding: 0;
+}

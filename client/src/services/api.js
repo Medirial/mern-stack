@@ -2,6 +2,15 @@
 // ou bien ou il faudra ajouter un entete d'authentification, un seul fichier sera a modifier.
 const BASE_URL = import.meta.env.VITE_API_URL;
 
+// Le jeton vit dans une variable de module, pas dans un etat React. Les fonctions ci-dessous
+// ne sont pas des composants et n'ont aucun moyen de lire un contexte: c'est le contexte
+// d'authentification qui viendra pousser la valeur ici via setAuthToken.
+let authToken = null;
+
+export function setAuthToken(token) {
+  authToken = token;
+}
+
 async function request(path, options = {}) {
   const config = {
     method: options.method || "GET",
@@ -12,6 +21,12 @@ async function request(path, options = {}) {
   // des objets JavaScript ordinaires et n'ont pas a savoir que le transport se fait en JSON.
   if (options.body !== undefined) {
     config.body = JSON.stringify(options.body);
+  }
+
+  // Un seul endroit ajoute l'entete d'authentification. Le faire dans chaque appel serait
+  // la garantie d'en oublier un, et donc de recevoir un 401 incomprehensible.
+  if (authToken) {
+    config.headers.Authorization = `Bearer ${authToken}`;
   }
 
   const response = await fetch(`${BASE_URL}${path}`, config);
@@ -58,4 +73,12 @@ export function updateNote(id, data) {
 // Le serveur repond 204 sans corps: request renverra null, il n'y a rien a exploiter en retour.
 export function deleteNote(id) {
   return request(`/notes/${id}`, { method: "DELETE" });
+}
+
+export function login(credentials) {
+  return request("/auth/login", { method: "POST", body: credentials });
+}
+
+export function register(credentials) {
+  return request("/auth/register", { method: "POST", body: credentials });
 }
