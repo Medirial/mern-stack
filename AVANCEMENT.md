@@ -17,6 +17,6 @@ son exercice termine.
 - [x] step-12-contexte-auth-react : AuthProvider et hook useAuth, entete Authorization pose par le service, AuthForm pour connexion et inscription
 - [x] step-13-routes-protegees-client : react-router-dom, pages LoginPage, RegisterPage et NotesPage, garde ProtectedRoute avec Outlet
 - [x] step-14-persistance-de-session : jeton conserve dans localStorage, restauration par GET /api/auth/me et deconnexion automatique sur 401
-- [ ] step-15-upload-de-fichier : multer en stockage disque, champ attachment sur la note, dossier /uploads servi en statique et apercu de l'image
+- [x] step-15-upload-de-fichier : multer en stockage disque, champ attachment sur la note, dossier /uploads servi en statique et apercu de l'image
 - [ ] step-16-pagination-et-recherche : parametres page, limit et q sur la liste, reponse paginee items plus totalPages, SearchBar et Pagination
 - [ ] step-17-preparation-deploiement : controle des variables obligatoires, origines cors multiples et service de client/dist en production

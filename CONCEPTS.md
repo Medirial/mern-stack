@@ -1077,3 +1077,90 @@ L'evenement n'est jamais emis dans l'onglet qui a fait la modification, ce qui e
 boucle. La fonction de nettoyage renvoyee par l'effet est obligatoire: sans elle, chaque montage
 ajouterait un ecouteur de plus, et `React.StrictMode` en developpement rendrait le doublon
 immediatement visible.
+
+
+## 15 Recevoir un fichier, le stocker et le servir
+
+### Le probleme
+
+Tout ce qui a circule jusqu'ici etait du JSON, un format texte que `express.json()` sait lire. Un
+fichier binaire ne se transporte pas ainsi: le convertir en base64 pour le glisser dans un champ
+JSON gonfle sa taille d'un tiers et oblige le serveur a tout charger en memoire.
+
+Une fois le fichier recu, deux decisions restent a prendre. Sous quel nom l'ecrire, sachant que le
+nom fourni par le client peut contenir des `../`, ecraser un fichier existant ou entrer en collision
+avec un autre envoi. Et que stocker dans le document: un chemin, une URL complete, ou autre chose.
+
+### Le principe
+
+L'encodage `multipart/form-data` decoupe le corps de la requete en parties separees par une
+frontiere tiree au hasard, chacune avec ses propres entetes. `multer` lit ce format en flux et ecrit
+chaque fichier sur le disque au fur et a mesure.
+
+Le nom du fichier est genere par le serveur, jamais repris du client, et son extension est deduite
+du type accepte plutot que du nom d'origine. Le document ne stocke que ce nom, pas un chemin absolu
+ni une URL: deplacer le dossier ou changer de domaine ne demande alors aucune migration.
+
+### Dans le projet
+
+`server/src/middlewares/upload.js` reconstruit le chemin du dossier a partir de
+`fileURLToPath(import.meta.url)`, puisque `__dirname` n'existe pas en modules ES, et exporte
+`uploadsDir`. Une table `extensionsParType` associe `image/png` a `.png`, `image/jpeg` a `.jpg` et
+`image/webp` a `.webp`. Elle sert deux fois: `fileFilter` n'accepte que les types listes par
+`Object.keys(extensionsParType)` et rejette les autres avec une `MulterError`, pour que le
+middleware d'erreur reponde `400`; et `multer.diskStorage` compose le nom avec `Date.now()`, un
+tirage aleatoire et l'extension lue dans cette meme table. Rien de ce que le client envoie ne
+participe au nommage. `limits.fileSize` vaut 2 Mo.
+
+`server/uploads/.gitkeep` est commite et le `.gitignore` racine contient `server/uploads/*` puis
+`!server/uploads/.gitkeep`: le dossier existe apres un clone, sans fichier televerse versionne.
+
+`Note.js` gagne `attachment: { type: String, default: null }`. Le controleur ajoute `attachFile`,
+qui verifie que la note appartient a `req.userId`, ecrit `req.file.filename` dans `attachment` et
+renvoie la note. La route `POST /:id/attachment` passe par `upload.single("file")`. `server.js` sert
+le dossier avec `app.use("/uploads", express.static(uploadsDir))`, et `errorHandler` traite
+`err instanceof multer.MulterError` en `400`. Les fichiers servis depuis `/uploads` ne passent par
+aucun controle de jeton: qui connait le nom d'un fichier peut le lire, y compris sans compte. C'est
+la raison pour laquelle ce nom est aleatoire et non devinable.
+
+Cote client, `request` detecte `options.body instanceof FormData` et ne pose alors ni
+`Content-Type` ni `JSON.stringify`. `api.js` exporte `FILES_ORIGIN`, derive de `BASE_URL` en
+retirant le suffixe `/api`, et `uploadAttachment(id, file)`. `NoteItem.jsx` propose un
+`input type="file"`, vide sa valeur apres l'envoi, et affiche l'image si `note.attachment` existe.
+
+### Piege courant
+
+Poser soi meme l'entete `Content-Type: multipart/form-data` sur un envoi de `FormData`. Le serveur a
+besoin de la frontiere, que seul le navigateur connait puisqu'il la tire au hasard et l'ajoute a
+l'entete quand on le laisse faire. L'imposer produit un entete sans frontiere: `multer` ne trouve
+aucune partie, `req.file` reste `undefined`, et la cause reste invisible dans la reponse `400`.
+
+Le second piege est de croire que le type MIME prouve quelque chose. Il est declare par le client.
+Si l'extension venait du nom d'origine, un envoi declare `image/png` mais nomme `piege.html` serait
+ecrit sur le disque avec l'extension `.html`, puis renvoye par `express.static` avec un
+`Content-Type: text/html`, donc execute par le navigateur. Le jeton etant dans `localStorage` depuis
+l'etape 14, et le client partageant la meme origine que l'API en production a partir de l'etape 17,
+le chemin d'un XSS stocke vers le vol de session serait complet. C'est pour cette raison que
+l'extension est derivee du type autorise et non du nom recu.
+
+### Exercice
+
+Remplacer la piece jointe d'une note laisse l'ancien fichier sur le disque pour toujours. Faites le
+supprimer.
+
+Solution. On efface l'ancien fichier avant d'enregistrer le nouveau nom, dans `attachFile`.
+
+```js
+import { unlink } from "node:fs/promises";
+import path from "node:path";
+import { uploadsDir } from "../middlewares/upload.js";
+
+if (note.attachment) {
+  await unlink(path.join(uploadsDir, note.attachment)).catch(() => {});
+}
+note.attachment = req.file.filename;
+```
+
+Le `.catch(() => {})` est volontaire: un fichier deja absent, apres un redeploiement sur un systeme
+de fichiers ephemere par exemple, ne doit pas faire echouer l'envoi. La suppression de la note
+laisse encore son fichier orphelin, ce qui appelle le meme traitement dans `deleteNote`.

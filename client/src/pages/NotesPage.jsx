@@ -1,5 +1,11 @@
 import { useEffect, useState } from "react";
-import { getNotes, createNote, updateNote, deleteNote } from "../services/api.js";
+import {
+  getNotes,
+  createNote,
+  updateNote,
+  deleteNote,
+  uploadAttachment
+} from "../services/api.js";
 import { useAuth } from "../context/AuthContext.jsx";
 import NoteForm from "../components/NoteForm.jsx";
 import NoteList from "../components/NoteList.jsx";
@@ -75,6 +81,21 @@ export default function NotesPage() {
     }
   }
 
+  // Le serveur renvoie la note complete apres l'upload. On remplace l'element du tableau au lieu
+  // de recharger la liste entiere: une seule note a change, inutile de refaire un GET complet.
+  async function handleAttach(id, file) {
+    setSaving(true);
+    setError(null);
+    try {
+      const updated = await uploadAttachment(id, file);
+      setNotes(notes.map((note) => (note._id === id ? updated : note)));
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
   function renderContent() {
     if (loading) {
       return <StatusMessage type="info">Chargement des notes...</StatusMessage>;
@@ -101,6 +122,7 @@ export default function NotesPage() {
         saving={saving}
         onUpdate={handleUpdate}
         onDelete={handleDelete}
+        onAttach={handleAttach}
       />
     );
   }

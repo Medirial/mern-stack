@@ -144,3 +144,19 @@ button:disabled {
   text-decoration: underline;
   padding: 0;
 }
+
+/* La largeur maximale evite qu'une photo de telephone ne fasse exploser la mise en page.
+   height auto conserve les proportions quand la largeur est contrainte. */
+.note-image {
+  display: block;
+  max-width: 100%;
+  width: 280px;
+  height: auto;
+  border-radius: 4px;
+  margin: 10px 0;
+}
+
+.note-attach {
+  margin-top: 10px;
+  font-size: 0.85rem;
+}
