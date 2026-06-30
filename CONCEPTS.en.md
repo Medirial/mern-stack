@@ -1259,3 +1259,90 @@ Solution.
 Add `limit` to the effect dependencies and pass it to `getNotes({ page, limit, q })`. Resetting the
 page is required for the same reason as on search: the current page number may not exist once the
 size changes. The server already clamps `limit` to 50, so a hand crafted request changes nothing.
+
+
+## 17 Preparing for deployment
+
+### The problem
+
+Everything works with two processes, two ports and a local `.env`. A host offers none of that. It imposes its own port, provides variables through a dashboard rather than a file,
+serves a single domain, and often gives a file system wiped on every restart. A missing variable
+there does not produce a clear error, it produces a 500 on login or an unreachable database.
+
+### The idea
+
+Configuration is validated at startup, all at once, with a message listing what is missing. Failing
+immediately is far cheaper than discovering the omissions one request at a time.
+
+In production, one process can serve both the API and the built client. Express serves
+`client/dist` as static files and falls back to `index.html` for anything that is not an API or an
+uploads path, because a browser refreshing `/notes` asks the server for that URL and the server
+knows nothing about React routes. In development the two servers stay separate, since Vite provides
+hot reloading that this fallback cannot.
+
+### In this project
+
+`server/src/server.js` opens with the check below.
+
+```js
+const manquantes = ["MONGODB_URI", "JWT_SECRET"].filter((nom) => !process.env[nom]);
+
+if (manquantes.length > 0) {
+  console.error(`Variables d'environnement manquantes: ${manquantes.join(", ")}`);
+  process.exit(1);
+}
+```
+
+`CLIENT_URL` is split on commas and trimmed, then handed to `cors` as an array, so a client
+reachable with and without `www` needs no code change. The production block sits after the API
+routes and before `notFound`:
+
+```js
+if (process.env.NODE_ENV === "production") {
+  app.use(express.static(clientDist));
+
+  app.get("*", (req, res, next) => {
+    if (req.path.startsWith("/api") || req.path.startsWith("/uploads")) {
+      return next();
+    }
+    res.sendFile(path.join(clientDist, "index.html"));
+  });
+}
+```
+
+A comment above the static uploads mount recalls that `server/uploads` lives on the machine disk
+and disappears on an ephemeral file system, where a real deployment would use an external object
+store. `package.json` adds `build` (`npm --prefix client run build`) and `start`
+(`npm --prefix server start`) alongside the install and dev scripts, and
+`server/.env.example` is complete with `PORT`, `MONGODB_URI`, `JWT_SECRET`,
+`JWT_EXPIRES_IN`, `CLIENT_URL` and `NODE_ENV`.
+
+### Common mistake
+
+Expecting `VITE_API_URL` to be read at runtime. Vite substitutes the literal string into the
+generated files, so changing the variable on the host after the build has no effect whatsoever;
+the client must be rebuilt. When the API is served from the same domain, `/api` is the right value.
+
+The other mistake is placing the `app.get("*")` fallback before the API routes. Every request would
+then receive `index.html`, including `GET /api/notes`, and the client would fail parsing HTML as
+JSON.
+
+### Exercise
+
+Refuse to start in production when `JWT_SECRET` still holds the example value.
+
+Solution.
+
+```js
+if (
+  process.env.NODE_ENV === "production" &&
+  process.env.JWT_SECRET.startsWith("changez-cette-valeur")
+) {
+  console.error("JWT_SECRET est encore la valeur d'exemple.");
+  process.exit(1);
+}
+```
+
+Place it right after the missing variables check. Shipping the example secret is worse than shipping
+none: nothing fails, the application runs, and anyone who has read the repository can forge a token
+for any account.
