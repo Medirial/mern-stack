@@ -1164,3 +1164,90 @@ note.attachment = req.file.filename;
 Le `.catch(() => {})` est volontaire: un fichier deja absent, apres un redeploiement sur un systeme
 de fichiers ephemere par exemple, ne doit pas faire echouer l'envoi. La suppression de la note
 laisse encore son fichier orphelin, ce qui appelle le meme traitement dans `deleteNote`.
+
+
+## 16 Pagination et recherche cote serveur
+
+### Le probleme
+
+`listNotes` renvoie toutes les notes de l'utilisateur. Avec vingt notes cela ne se voit pas, avec
+cinq mille la requete devient lente, la reponse pese plusieurs megaoctets et le navigateur doit
+rendre une liste que personne ne lira. Filtrer cote client ne resout rien, puisqu'il faut avoir
+tout telecharge pour filtrer.
+
+La recherche pose un probleme voisin mais distinct: elle doit se faire la ou sont les donnees, et
+elle prend en entree du texte fourni par un utilisateur, texte qui va servir a construire un
+motif de recherche.
+
+### Le principe
+
+La pagination decoupe la collection en tranches. Le client demande une page et une taille, le
+serveur repond avec la tranche correspondante et le nombre total d'elements, indispensable pour
+savoir combien de pages existent. La reponse cesse donc d'etre un tableau nu et devient un objet
+qui decrit l'extrait renvoye.
+
+Tout ce qui arrive par la chaine de requete est une chaine de caracteres, ou rien du tout. Ces
+valeurs se convertissent et se bornent: sans plafond, une seule requete avec une limite enorme
+suffit a saturer le serveur.
+
+Pour la recherche, une expression reguliere construite a partir d'une saisie brute est une prise
+directe sur le moteur d'execution. Les caracteres speciaux doivent etre neutralises avant la
+construction du motif.
+
+### Dans le projet
+
+`server/src/controllers/notes.controller.js` ajoute la fonction `echapperRegExp`, qui prefixe
+d'un antislash les caracteres speciaux. `listNotes` calcule
+`page = Math.max(1, Number(req.query.page) || 1)` et
+`limit = Math.min(50, Math.max(1, Number(req.query.limit) || 10))`, lit `q` seulement s'il s'agit
+d'une chaine, et construit le filtre a partir de `{ owner: req.userId }` en ajoutant un `$or` sur
+`title` et `content` quand `q` n'est pas vide.
+
+Les deux requetes partent ensemble dans un `Promise.all`, la recherche paginee avec `sort`,
+`skip` et `limit` et le `countDocuments` sur le meme filtre: etant independantes, les lancer en
+parallele coute le temps de la plus lente. La reponse est `{ items, page, limit, total, totalPages }`.
+
+Cote client, `getNotes({ page, limit, q })` construit la chaine de requete avec
+`URLSearchParams`. `client/src/components/SearchBar.jsx` est un champ controle qui remonte le
+terme a la soumission, pas a chaque frappe. `client/src/components/Pagination.jsx` affiche
+Precedent, `Page X sur Y` et Suivant, boutons desactives aux bornes plutot que masques.
+
+`client/src/pages/NotesPage.jsx` ajoute les etats `page` et `query`, et son `useEffect` depend
+des deux. `handleSearch` remet `page` a `1` avant de poser le terme. Apres une creation ou une
+suppression, `loadNotes` est rappele au lieu de modifier le tableau local. L'etat vide distingue
+`Aucune note pour le moment` de `Aucun resultat pour "..."`.
+
+### Piege courant
+
+Chercher sans remettre la page a `1`. L'utilisateur est en page 4, il lance une recherche qui ne
+donne que deux resultats, le serveur repond honnetement avec une tranche vide, et l'interface
+affiche un message d'absence de resultat alors que des resultats existent en page 1. Second
+piege, continuer a inserer la note creee en tete du tableau local. La liste affichee n'est plus
+la collection mais un extrait trie: la note inseree apparaitrait a un emplacement que le serveur
+ne confirmerait pas, et le compteur de pages serait faux jusqu'au prochain rechargement.
+
+### Exercice
+
+Rendre la taille de page reglable par l'utilisateur, tout en respectant le plafond de 50 impose
+par le serveur.
+
+Solution. Un etat de plus dans la page, transmis a `getNotes`, et un selecteur qui remet la
+pagination a zero comme le fait la recherche.
+
+```js
+const [limit, setLimit] = useState(10);
+
+useEffect(() => {
+  loadNotes();
+}, [page, query, limit]);
+
+function handleLimitChange(valeur) {
+  setPage(1);
+  setLimit(Number(valeur));
+}
+```
+
+Le retour a la page 1 est la meme precaution que pour la recherche: passer de 10 a 50 elements
+par page divise le nombre de pages, et la page courante peut se retrouver hors bornes. Le
+plafond du serveur reste la seule garantie qui compte, un selecteur limite a trois valeurs
+n'empeche personne d'appeler l'API avec `limit=100000`.
