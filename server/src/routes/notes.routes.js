@@ -4,9 +4,11 @@ import {
   getNote,
   createNote,
   updateNote,
-  deleteNote
+  deleteNote,
+  attachFile
 } from "../controllers/notes.controller.js";
 import { requireAuth } from "../middlewares/auth.js";
+import { upload } from "../middlewares/upload.js";
 
 const router = express.Router();
 
@@ -23,5 +25,9 @@ router.post("/", createNote);
 router.get("/:id", getNote);
 router.put("/:id", updateNote);
 router.delete("/:id", deleteNote);
+
+// upload.single lit un corps multipart et n'en retient qu'un seul champ fichier, ici "file".
+// Le nom doit correspondre exactement a celui utilise cote client dans le FormData.
+router.post("/:id/attachment", upload.single("file"), attachFile);
 
 export default router;

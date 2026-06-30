@@ -2,6 +2,10 @@
 // ou bien ou il faudra ajouter un entete d'authentification, un seul fichier sera a modifier.
 const BASE_URL = import.meta.env.VITE_API_URL;
 
+// Les fichiers ne sont pas servis sous /api mais a la racine du serveur. Plutot qu'une seconde
+// variable d'environnement a tenir a jour, on retire le suffixe /api de celle qui existe deja.
+export const FILES_ORIGIN = BASE_URL.replace(/\/api\/?$/, "");
+
 // Le jeton vit dans une variable de module, pas dans un etat React. Les fonctions ci-dessous
 // ne sont pas des composants et n'ont aucun moyen de lire un contexte: c'est le contexte
 // d'authentification qui viendra pousser la valeur ici via setAuthToken.
@@ -20,15 +24,23 @@ export function setOnUnauthorized(callback) {
 }
 
 async function request(path, options = {}) {
+  const envoiFichier = options.body instanceof FormData;
+
   const config = {
     method: options.method || "GET",
-    headers: { "Content-Type": "application/json" }
+    headers: {}
   };
+
+  // Avec un FormData on ne pose surtout pas Content-Type: le navigateur doit ecrire lui meme
+  // multipart/form-data suivi de la frontiere qu'il tire au hasard. L'imposer casse le decodage.
+  if (!envoiFichier) {
+    config.headers["Content-Type"] = "application/json";
+  }
 
   // On serialise ici plutot que dans chaque appelant: les fonctions publiques manipulent
   // des objets JavaScript ordinaires et n'ont pas a savoir que le transport se fait en JSON.
   if (options.body !== undefined) {
-    config.body = JSON.stringify(options.body);
+    config.body = envoiFichier ? options.body : JSON.stringify(options.body);
   }
 
   // Un seul endroit ajoute l'entete d'authentification. Le faire dans chaque appel serait
@@ -101,4 +113,12 @@ export function register(credentials) {
 // est encore valable et on recupere au passage l'email a afficher.
 export function getMe() {
   return request("/auth/me");
+}
+
+// FormData imite l'envoi d'un formulaire HTML classique: le nom du champ, ici "file", doit
+// correspondre a celui attendu par upload.single cote serveur, sinon multer ignore le fichier.
+export function uploadAttachment(id, file) {
+  const formData = new FormData();
+  formData.append("file", file);
+  return request(`/notes/${id}/attachment`, { method: "POST", body: formData });
 }

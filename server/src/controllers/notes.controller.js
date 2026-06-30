@@ -76,3 +76,27 @@ export async function deleteNote(req, res, next) {
     next(error);
   }
 }
+
+export async function attachFile(req, res, next) {
+  try {
+    // multer a deja ecrit le fichier sur le disque quand ce handler s'execute. On verifie donc
+    // la propriete de la note apres coup, et on refuse d'associer le fichier si elle n'est pas
+    // a l'utilisateur. Le fichier orphelin reste sur le disque, un vrai projet le supprimerait.
+    const note = await Note.findOne({ _id: req.params.id, owner: req.userId });
+
+    if (!note) {
+      return res.status(404).json({ message: "Note introuvable" });
+    }
+
+    if (!req.file) {
+      return res.status(400).json({ message: "Aucun fichier recu" });
+    }
+
+    note.attachment = req.file.filename;
+    await note.save();
+
+    res.json(note);
+  } catch (error) {
+    next(error);
+  }
+}

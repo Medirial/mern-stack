@@ -8,3 +8,9 @@ node_modules
 
 # Dossier de build du client, regenere a chaque npm run build.
 dist
+
+# Les fichiers televerses appartiennent a la machine qui les a recus, pas au depot.
+# La ligne suivante ignore le contenu du dossier, la seconde reintroduit le .gitkeep
+# pour que le dossier existe malgre tout apres un clone, sinon multer echouerait a l'ecriture.
+server/uploads/*
+!server/uploads/.gitkeep

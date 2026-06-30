@@ -8,6 +8,7 @@ import { connectDB } from "./config/db.js";
 import notesRoutes from "./routes/notes.routes.js";
 import authRoutes from "./routes/auth.routes.js";
 import { notFound, errorHandler } from "./middlewares/error.js";
+import { uploadsDir } from "./middlewares/upload.js";
 
 const app = express();
 
@@ -29,6 +30,11 @@ app.get("/api/health", (req, res) => {
     db: mongoose.connection.readyState === 1 ? "up" : "down"
   });
 });
+
+// Les fichiers televerses sont servis tels quels, sans passer par un controleur. Ils ne sont
+// pas proteges par le jeton: qui connait le nom du fichier peut le lire, ce qui est acceptable
+// ici puisque ces noms sont aleatoires, mais serait a revoir pour des documents sensibles.
+app.use("/uploads", express.static(uploadsDir));
 
 app.use("/api/auth", authRoutes);
 app.use("/api/notes", notesRoutes);

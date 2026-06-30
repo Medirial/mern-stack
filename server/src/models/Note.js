@@ -16,6 +16,12 @@ const noteSchema = new mongoose.Schema(
       type: String,
       default: ""
     },
+    // On stocke le nom du fichier, pas un chemin absolu ni une URL complete. Deplacer le dossier
+    // ou changer de domaine ne demandera alors aucune migration des documents existants.
+    attachment: {
+      type: String,
+      default: null
+    },
     // Le proprietaire est obligatoire: une note sans owner serait invisible pour tout le monde
     // et impossible a rattacher apres coup. L'index accelere le filtrage, qui a lieu sur chaque
     // requete de liste puisque toutes les lectures sont desormais restreintes a un utilisateur.
