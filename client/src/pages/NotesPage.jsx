@@ -9,26 +9,29 @@ import {
 import { useAuth } from "../context/AuthContext.jsx";
 import NoteForm from "../components/NoteForm.jsx";
 import NoteList from "../components/NoteList.jsx";
+import SearchBar from "../components/SearchBar.jsx";
+import Pagination from "../components/Pagination.jsx";
 import StatusMessage from "../components/StatusMessage.jsx";
 
-// Le contenu de cette page vient de App.jsx, deplace tel quel. App ne conserve que la table
-// des routes: une page par ecran, c'est ce qui rend le fichier de routes lisible d'un coup d'oeil.
 export default function NotesPage() {
   const { user, signOut } = useAuth();
   const [notes, setNotes] = useState([]);
+  const [totalPages, setTotalPages] = useState(1);
+  const [page, setPage] = useState(1);
+  const [query, setQuery] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
-  // saving couvre les ecritures. On le distingue de loading car il ne doit pas faire disparaitre
-  // la liste affichee, seulement empecher un deuxieme envoi pendant que le premier voyage.
   const [saving, setSaving] = useState(false);
 
-  // La fonction est nommee et sortie du useEffect pour pouvoir etre rappelee par le bouton Reessayer.
   async function loadNotes() {
     setLoading(true);
     setError(null);
     try {
-      const data = await getNotes();
-      setNotes(data);
+      // La reponse n'est plus un tableau: le serveur renvoie desormais un objet qui decrit
+      // l'extrait renvoye. Oublier data.items donnerait une liste vide sans la moindre erreur.
+      const data = await getNotes({ page, q: query });
+      setNotes(data.items);
+      setTotalPages(data.totalPages);
     } catch (err) {
       setError(err.message);
     } finally {
@@ -36,18 +39,29 @@ export default function NotesPage() {
     }
   }
 
-  // Le test sur le jeton a disparu: ProtectedRoute garantit que cette page n'est montee
-  // que pour un utilisateur authentifie, l'appel ne peut donc plus partir sans jeton.
+  // Le rechargement suit la page et la recherche. Le tableau de dependances remplace tout appel
+  // manuel a loadNotes apres un changement de page: il suffit de poser le nouvel etat.
   useEffect(() => {
     loadNotes();
-  }, []);
+  }, [page, query]);
+
+  function handleSearch(terme) {
+    // Repartir de la page 1 est indispensable: rester en page 4 sur un resultat qui n'en compte
+    // que deux afficherait une liste vide, ce que l'utilisateur lirait comme "aucun resultat".
+    setPage(1);
+    setQuery(terme);
+  }
 
   async function handleCreate(data) {
     setSaving(true);
     setError(null);
     try {
-      const note = await createNote(data);
-      setNotes([note, ...notes]);
+      await createNote(data);
+      // La liste affichee n'est qu'un extrait trie par updatedAt decroissant. Rustiner le tableau
+      // local ferait diverger l'affichage de la page que le serveur renverrait vraiment: une note
+      // modifiee doit remonter en tete, une creation peut chasser la derniere de la page.
+      // Toutes les ecritures se terminent donc par un rechargement, sans exception.
+      await loadNotes();
     } catch (err) {
       setError(err.message);
     } finally {
@@ -59,8 +73,8 @@ export default function NotesPage() {
     setSaving(true);
     setError(null);
     try {
-      const updated = await updateNote(id, data);
-      setNotes(notes.map((note) => (note._id === id ? updated : note)));
+      await updateNote(id, data);
+      await loadNotes();
     } catch (err) {
       setError(err.message);
     } finally {
@@ -73,7 +87,7 @@ export default function NotesPage() {
     setError(null);
     try {
       await deleteNote(id);
-      setNotes(notes.filter((note) => note._id !== id));
+      await loadNotes();
     } catch (err) {
       setError(err.message);
     } finally {
@@ -81,14 +95,12 @@ export default function NotesPage() {
     }
   }
 
-  // Le serveur renvoie la note complete apres l'upload. On remplace l'element du tableau au lieu
-  // de recharger la liste entiere: une seule note a change, inutile de refaire un GET complet.
   async function handleAttach(id, file) {
     setSaving(true);
     setError(null);
     try {
-      const updated = await uploadAttachment(id, file);
-      setNotes(notes.map((note) => (note._id === id ? updated : note)));
+      await uploadAttachment(id, file);
+      await loadNotes();
     } catch (err) {
       setError(err.message);
     } finally {
@@ -113,17 +125,26 @@ export default function NotesPage() {
     }
 
     if (notes.length === 0) {
-      return <StatusMessage type="info">Aucune note pour le moment</StatusMessage>;
+      // Deux situations tres differentes derriere une liste vide: un carnet neuf, ou une
+      // recherche infructueuse. Le meme message pour les deux laisserait l'utilisateur perplexe.
+      return (
+        <StatusMessage type="info">
+          {query === "" ? "Aucune note pour le moment" : `Aucun resultat pour "${query}"`}
+        </StatusMessage>
+      );
     }
 
     return (
-      <NoteList
-        notes={notes}
-        saving={saving}
-        onUpdate={handleUpdate}
-        onDelete={handleDelete}
-        onAttach={handleAttach}
-      />
+      <>
+        <NoteList
+          notes={notes}
+          saving={saving}
+          onUpdate={handleUpdate}
+          onDelete={handleDelete}
+          onAttach={handleAttach}
+        />
+        <Pagination page={page} totalPages={totalPages} onChange={setPage} disabled={saving} />
+      </>
     );
   }
 
@@ -132,8 +153,6 @@ export default function NotesPage() {
       <header className="topbar">
         <h1>Mes notes</h1>
         <div className="topbar-user">
-          {/* signOut vide le contexte, ProtectedRoute constate l'absence de jeton au rendu
-              suivant et renvoie vers /login: aucune navigation manuelle n'est necessaire ici. */}
           <span>{user.email}</span>
           <button type="button" onClick={signOut}>
             Deconnexion
@@ -141,6 +160,7 @@ export default function NotesPage() {
         </div>
       </header>
       <NoteForm onCreate={handleCreate} saving={saving} />
+      <SearchBar onSearch={handleSearch} disabled={loading} />
       {renderContent()}
     </main>
   );

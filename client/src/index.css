@@ -160,3 +160,24 @@ button:disabled {
   margin-top: 10px;
   font-size: 0.85rem;
 }
+
+/* La barre de recherche et la pagination partagent le meme alignement horizontal simple. */
+.search-bar {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 16px;
+}
+
+.search-bar input {
+  flex: 1;
+}
+
+.pagination {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  justify-content: center;
+  margin-top: 20px;
+  font-size: 0.9rem;
+}

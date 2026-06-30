@@ -76,8 +76,16 @@ async function request(path, options = {}) {
   return data;
 }
 
-export function getNotes() {
-  return request("/notes");
+// URLSearchParams se charge de l'encodage: un terme contenant un espace ou un accent passera
+// correctement dans l'URL, ce qu'une concatenation a la main aurait vite fait de casser.
+export function getNotes({ page = 1, limit = 10, q = "" } = {}) {
+  const params = new URLSearchParams({ page, limit });
+
+  if (q !== "") {
+    params.set("q", q);
+  }
+
+  return request(`/notes?${params.toString()}`);
 }
 
 export function getNote(id) {

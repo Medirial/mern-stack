@@ -1174,3 +1174,88 @@ note.attachment = req.file.filename;
 
 The empty catch is deliberate: a missing file must not fail the upload. Without it, every replaced
 image stays on disk forever, like the orphans left by a rejected upload.
+
+
+## 16 Pagination and search
+
+### The problem
+
+`GET /api/notes` returns every note the user owns. With twenty notes nobody notices; with two
+thousand the query is slow, the payload is large and the browser renders a list nobody scrolls.
+Filtering on the client would be worse, since the whole collection would still travel over the
+network. Both the slice and the filter belong on the server.
+
+### The idea
+
+Query parameters carry the request options: which page, how many items, which search term. They
+arrive as strings, or missing, or absurd, so each one is converted and bounded before use. An
+unbounded `limit` is a denial of service in one request.
+
+Returning a bare array stops working once there is pagination: the client needs the total to draw
+the controls. The response becomes an object describing the slice, which means every piece of
+client code that read the list has to be adapted.
+
+### In this project
+
+`server/src/controllers/notes.controller.js` rewrites `listNotes`:
+
+```js
+const page = Math.max(1, Number(req.query.page) || 1);
+const limit = Math.min(50, Math.max(1, Number(req.query.limit) || 10));
+const q = typeof req.query.q === "string" ? req.query.q.trim() : "";
+```
+
+When `q` is not empty, the filter gains `$or` on `title` and `content` with a case insensitive
+`RegExp` built from an escaped term, through a small `echapperRegExp` helper. Escaping is a real
+protection: a pattern such as `(((((a` can make the regex engine work for seconds, and a well
+chosen one saturates the server. The two queries run together:
+
+```js
+const [items, total] = await Promise.all([
+  Note.find(filtre).sort({ updatedAt: -1 }).skip((page - 1) * limit).limit(limit),
+  Note.countDocuments(filtre)
+]);
+```
+
+They are independent, so running them in parallel costs the slower one instead of the sum. The
+response is `{ items, page, limit, total, totalPages }`.
+
+On the client, `getNotes({ page, limit, q })` builds the query string with `URLSearchParams`, which
+encodes spaces and accents correctly. `SearchBar.jsx` is a controlled field submitting on Enter or
+on the button, plus a clear button; searching on every keystroke would send one request per
+character, which is what a debounce is for and is left aside here. `Pagination.jsx` shows
+`Page X sur Y` with Previous and Next disabled at the bounds rather than hidden, so the buttons do
+not jump between renders.
+
+`NotesPage.jsx` adds `page` and `query` state and a `useEffect` depending on both, reads
+`data.items` and `data.totalPages`, and resets `setPage(1)` on a new search: staying on page 4 of a
+result that has two pages would show an empty list read as "no results". After a creation or a
+deletion it calls `loadNotes()` again instead of editing the local array, because the list is now
+only a slice of the collection. The empty state distinguishes an empty notebook from a search with
+no match.
+
+### Common mistake
+
+Forgetting `data.items` and keeping `setNotes(data)`. The state becomes an object, `notes.map` is
+not a function or the list simply renders empty, and nothing in the console points at the response
+shape having changed.
+
+The other mistake is deep pagination with `skip`. MongoDB walks and discards the skipped documents,
+so page 500 is measurably slower than page 1. Cursor based pagination on `updatedAt` avoids it, at
+the cost of losing direct page numbers.
+
+### Exercise
+
+Let the user choose the page size among 5, 10 and 25.
+
+Solution.
+
+```jsx
+<select value={limit} onChange={(event) => { setPage(1); setLimit(Number(event.target.value)); }}>
+  {[5, 10, 25].map((n) => <option key={n} value={n}>{n} par page</option>)}
+</select>
+```
+
+Add `limit` to the effect dependencies and pass it to `getNotes({ page, limit, q })`. Resetting the
+page is required for the same reason as on search: the current page number may not exist once the
+size changes. The server already clamps `limit` to 50, so a hand crafted request changes nothing.

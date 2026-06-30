@@ -4,10 +4,46 @@ import Note from "../models/Note.js";
 // handler async laisserait la requete sans reponse jusqu'au timeout du navigateur.
 // D'ou le try/catch systematique qui passe la main a next, donc au middleware d'erreur.
 
+// Les caracteres speciaux d'une expression reguliere sont neutralises avant construction du
+// motif. Sans cela, une recherche sur "(((((a" ferait travailler le moteur pendant des secondes,
+// et un motif bien choisi suffirait a saturer le serveur.
+function echapperRegExp(valeur) {
+  return valeur.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
 export async function listNotes(req, res, next) {
   try {
-    const notes = await Note.find({ owner: req.userId }).sort({ updatedAt: -1 });
-    res.json(notes);
+    // Tout ce qui vient de req.query est une chaine, ou undefined, ou n'importe quoi. On le
+    // convertit et on le borne: un limit=100000 viderait la memoire du serveur d'un seul appel.
+    const page = Math.max(1, Number(req.query.page) || 1);
+    const limit = Math.min(50, Math.max(1, Number(req.query.limit) || 10));
+    const q = typeof req.query.q === "string" ? req.query.q.trim() : "";
+
+    const filtre = { owner: req.userId };
+
+    if (q !== "") {
+      const motif = new RegExp(echapperRegExp(q), "i");
+      filtre.$or = [{ title: motif }, { content: motif }];
+    }
+
+    // Les deux requetes sont independantes: les lancer en parallele coute le temps de la plus
+    // lente au lieu de la somme des deux. Elles partagent le meme filtre, donc le meme decompte.
+    const [items, total] = await Promise.all([
+      Note.find(filtre)
+        .sort({ updatedAt: -1 })
+        .skip((page - 1) * limit)
+        .limit(limit),
+      Note.countDocuments(filtre)
+    ]);
+
+    // La reponse n'est plus un tableau nu: le client a besoin du total pour dessiner sa pagination.
+    res.json({
+      items,
+      page,
+      limit,
+      total,
+      totalPages: Math.max(1, Math.ceil(total / limit))
+    });
   } catch (error) {
     next(error);
   }
