@@ -991,3 +991,89 @@ const destination = location.state?.from || "/notes";
 Le repli sur `/notes` est indispensable: l'etat de navigation est vide quand l'utilisateur arrive
 directement sur `/login`. Le `replace` a la navigation finale evite de laisser `/login` dans
 l'historique, ou le bouton Precedent renverrait vers un formulaire desormais inutile.
+
+
+## 14 Persistance de la session et restauration au demarrage
+
+### Le probleme
+
+Le jeton vit dans un `useState`, donc en memoire. Un rafraichissement de page, une fermeture
+d'onglet, un clic sur un lien externe suivi d'un retour, et l'utilisateur doit se reconnecter.
+Le stocker dans le navigateur resout ce point mais en ouvre un autre: au demarrage, le client
+detient une chaine de caracteres dont il ignore tout. Elle peut avoir expire, avoir ete signee
+avec un ancien secret, ou correspondre a un compte supprime depuis.
+
+Un troisieme probleme apparait ensuite. Le jeton peut expirer pendant que l'onglet reste ouvert.
+L'interface continue d'afficher une session ouverte et enchaine les erreurs a chaque action.
+
+### Le principe
+
+`localStorage` conserve une paire cle valeur dans le navigateur, en dehors du cycle de vie de la
+page. Ce que l'on y relit n'est jamais une preuve: c'est le serveur qui tranche, en repondant ou
+non a une route protegee.
+
+Cette verification prend du temps, et pendant ce laps il existe un troisieme etat qui n'est ni
+connecte ni deconnecte, mais indetermine. Le representer explicitement evite de traiter le
+silence comme un refus.
+
+Pour l'expiration en cours de session, le service HTTP est le seul a voir passer tous les codes
+de reponse, mais il ne connait ni React ni le routeur. On inverse donc la dependance: il expose
+un point d'accroche, et le contexte y enregistre sa fonction de deconnexion.
+
+### Dans le projet
+
+Cote serveur, `server/src/controllers/auth.controller.js` ajoute le handler `me`, qui recharge
+l'utilisateur a partir de `req.userId` et renvoie `{ user: { id, email } }`. Recharger plutot
+que de renvoyer le contenu du jeton n'est pas gratuit: un compte peut avoir ete supprime alors
+que son jeton reste valide. `server/src/routes/auth.routes.js` expose
+`router.get("/me", requireAuth, me)`, le middleware etant place sur la ligne et non par un
+`router.use` global qui fermerait aussi l'inscription.
+
+Cote client, `api.js` ajoute `getMe()`, la variable `onUnauthorized`, la fonction exportee
+`setOnUnauthorized(callback)`, et dans `request` l'appel du callback quand
+`response.status === 401`.
+
+`client/src/context/AuthContext.jsx` isole la cle dans `const STORAGE_KEY = "token"`, utilisee a
+trois endroits. `appliquerSession` ecrit dans `localStorage`, `signOut` l'efface. Un etat
+`initializing` demarre a `true`, et un `useEffect` de montage enregistre `signOut` via
+`setOnUnauthorized` puis lance `restaurerSession`: cette fonction lit le jeton stocke, appelle
+`setAuthToken`, appelle `getMe`, purge le stockage dans le `catch`, et repasse `initializing` a
+`false` dans le `finally`.
+
+`client/src/components/ProtectedRoute.jsx` affiche `Verification de la session...` tant que
+`initializing` est vrai.
+
+### Piege courant
+
+Omettre l'etat `initializing` et laisser `ProtectedRoute` tester `token` seul. Au premier rendu,
+la restauration n'a pas encore repondu, `token` vaut `null`, et la redirection vers `/login`
+part avant meme que `/auth/me` n'ait ete interroge. Le symptome est desagreable: la connexion
+fonctionne, mais tout rechargement direct sur `/notes` renvoie au formulaire, ce qui donne
+l'impression que le stockage ne fonctionne pas alors qu'il fonctionne parfaitement.
+
+### Exercice
+
+Ouvrir l'application dans deux onglets, se deconnecter dans le premier, et le second continue
+d'afficher les notes jusqu'a la prochaine requete. Synchronisez les onglets.
+
+Solution. Le navigateur emet un evenement `storage` dans les autres onglets lorsqu'une cle change.
+
+```js
+useEffect(() => {
+  function surChangement(event) {
+    if (event.key === STORAGE_KEY && event.newValue === null) {
+      setAuthToken(null);
+      setToken(null);
+      setUser(null);
+    }
+  }
+
+  window.addEventListener("storage", surChangement);
+  return () => window.removeEventListener("storage", surChangement);
+}, []);
+```
+
+L'evenement n'est jamais emis dans l'onglet qui a fait la modification, ce qui evite toute
+boucle. La fonction de nettoyage renvoyee par l'effet est obligatoire: sans elle, chaque montage
+ajouterait un ecouteur de plus, et `React.StrictMode` en developpement rendrait le doublon
+immediatement visible.

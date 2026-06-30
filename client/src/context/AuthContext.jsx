@@ -1,21 +1,30 @@
-import { createContext, useContext, useState } from "react";
+import { createContext, useContext, useEffect, useState } from "react";
 import {
   login as loginRequest,
   register as registerRequest,
-  setAuthToken
+  getMe,
+  setAuthToken,
+  setOnUnauthorized
 } from "../services/api.js";
 
 const AuthContext = createContext(null);
 
+// La cle est isolee dans une constante: elle est utilisee a trois endroits et une faute de frappe
+// dans l'un d'eux donnerait une session qui ne se restaure jamais, sans aucune erreur visible.
+const STORAGE_KEY = "token";
+
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [token, setToken] = useState(null);
+  // Tant que la restauration n'a pas rendu son verdict, on ne sait pas encore si l'utilisateur
+  // est connecte. Cet etat evite de traiter "je ne sais pas encore" comme "non connecte".
+  const [initializing, setInitializing] = useState(true);
 
   // Deux endroits recoivent le jeton: le service HTTP, pour l'envoyer dans l'entete, et l'etat
-  // React, pour declencher un nouveau rendu. Oublier le premier donne des 401, oublier le second
-  // laisse l'interface bloquee sur le formulaire de connexion.
+  // React, pour declencher un nouveau rendu. Le localStorage s'ajoute pour survivre au rechargement.
   function appliquerSession(data) {
     setAuthToken(data.token);
+    localStorage.setItem(STORAGE_KEY, data.token);
     setToken(data.token);
     setUser(data.user);
   }
@@ -32,11 +41,43 @@ export function AuthProvider({ children }) {
 
   function signOut() {
     setAuthToken(null);
+    localStorage.removeItem(STORAGE_KEY);
     setToken(null);
     setUser(null);
   }
 
-  const value = { user, token, signIn, signUp, signOut };
+  useEffect(() => {
+    // Le jeton stocke peut etre expire ou signe avec un ancien secret. On ne le croit donc pas
+    // sur parole: c'est le serveur qui tranche en repondant, ou non, a /auth/me.
+    async function restaurerSession() {
+      const jetonStocke = localStorage.getItem(STORAGE_KEY);
+
+      if (!jetonStocke) {
+        setInitializing(false);
+        return;
+      }
+
+      setAuthToken(jetonStocke);
+
+      try {
+        const data = await getMe();
+        setToken(jetonStocke);
+        setUser(data.user);
+      } catch (error) {
+        localStorage.removeItem(STORAGE_KEY);
+        setAuthToken(null);
+      } finally {
+        setInitializing(false);
+      }
+    }
+
+    // Le service appellera signOut des qu'une reponse portera un 401, y compris longtemps
+    // apres le demarrage, quand le jeton expirera pendant que l'onglet est reste ouvert.
+    setOnUnauthorized(signOut);
+    restaurerSession();
+  }, []);
+
+  const value = { user, token, initializing, signIn, signUp, signOut };
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

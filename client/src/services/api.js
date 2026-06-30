@@ -11,6 +11,14 @@ export function setAuthToken(token) {
   authToken = token;
 }
 
+// Le service ne sait pas deconnecter un utilisateur, il ne connait ni React ni le routeur.
+// Il se contente de prevenir celui qui s'est inscrit ici quand le serveur repond 401.
+let onUnauthorized = null;
+
+export function setOnUnauthorized(callback) {
+  onUnauthorized = callback;
+}
+
 async function request(path, options = {}) {
   const config = {
     method: options.method || "GET",
@@ -30,6 +38,12 @@ async function request(path, options = {}) {
   }
 
   const response = await fetch(`${BASE_URL}${path}`, config);
+
+  // Un 401 signifie que le jeton est absent, expire ou invalide. Sans ce signal, l'interface
+  // continuerait a afficher une session ouverte en enchainant les erreurs a chaque action.
+  if (response.status === 401 && onUnauthorized) {
+    onUnauthorized();
+  }
 
   // 204 veut dire "c'est fait, pas de contenu". Appeler response.json() sur un corps vide
   // leverait une erreur de parsing alors que la requete s'est parfaitement deroulee.
@@ -81,4 +95,10 @@ export function login(credentials) {
 
 export function register(credentials) {
   return request("/auth/register", { method: "POST", body: credentials });
+}
+
+// Appelee au demarrage avec le jeton retrouve dans le navigateur: si elle repond, la session
+// est encore valable et on recupere au passage l'email a afficher.
+export function getMe() {
+  return request("/auth/me");
 }
