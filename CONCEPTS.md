@@ -1251,3 +1251,80 @@ Le retour a la page 1 est la meme precaution que pour la recherche: passer de 10
 par page divise le nombre de pages, et la page courante peut se retrouver hors bornes. Le
 plafond du serveur reste la seule garantie qui compte, un selecteur limite a trois valeurs
 n'empeche personne d'appeler l'API avec `limit=100000`.
+
+
+## 17 Rendre l'application configurable et capable de se servir elle meme
+
+### Le probleme
+
+En developpement, deux processus tournent et se parlent par CORS: Vite sert le client avec
+rechargement a chaud, Express sert l'API. Cette organisation ne se transpose pas telle quelle sur
+un hebergeur, ou l'on veut generalement un seul processus, un seul domaine, et donc plus de
+requete inter-origines du tout.
+
+Trois autres points restent en suspens. Le serveur lit une dizaine de variables d'environnement
+et n'en verifie que deux au coup par coup, si bien qu'un oubli sur l'hebergeur se manifeste par
+une panne obscure. `CLIENT_URL` n'accepte qu'une seule origine, alors qu'un site est souvent
+joignable avec et sans `www`. Enfin, rafraichir `/notes` en production demande cette URL au
+serveur, qui ne connait pas cette route.
+
+### Le principe
+
+Toute la configuration passe par l'environnement, et le serveur la valide au demarrage en une
+seule fois, en listant tout ce qui manque plutot que de faire decouvrir les oublis un par un.
+
+Pour l'unification, Express sert le dossier construit du client en statique et renvoie
+`index.html` pour toute requete qui ne vise ni l'API ni les fichiers. Le routeur React prend
+alors le relais dans le navigateur, et l'URL demandee retrouve son sens. Ce bloc n'est actif
+qu'en production, car en developpement Vite apporte le rechargement a chaud qu'il ne saurait pas
+fournir.
+
+### Dans le projet
+
+`server/src/server.js` commence par une boucle sur `["MONGODB_URI", "JWT_SECRET"]` qui collecte
+les variables absentes et appelle `process.exit(1)` avec la liste complete. `CLIENT_URL` est
+decoupee sur la virgule et chaque origine est nettoyee avant d'etre passee a `cors`, qui accepte
+un tableau. Le port se lit dans `process.env.PORT`, avec `4000` en repli local.
+
+Le bloc conditionne par `process.env.NODE_ENV === "production"` sert `client/dist` en statique,
+puis intercepte `app.get("*")` en laissant passer vers `next()` tout chemin commencant par `/api`
+ou `/uploads`, et renvoie sinon `index.html`. Il est place apres les routes API et avant
+`notFound`. Un commentaire rappelle que `server/uploads` vit sur le disque de la machine et
+disparait sur un hebergeur a systeme de fichiers ephemere, cas ou un service de stockage externe
+s'impose.
+
+Le `package.json` racine gagne `build` (`npm --prefix client run build`) et `start`
+(`npm --prefix server start`), a cote des scripts d'installation et de developpement.
+`server/.env.example` liste desormais `PORT`, `MONGODB_URI`, `JWT_SECRET`, `JWT_EXPIRES_IN`,
+`CLIENT_URL` et `NODE_ENV`. `client/.env.example` precise que `VITE_API_URL` est figee au moment
+du build. Le `.gitignore` racine couvre `node_modules`, `.env`, `dist` et `server/uploads` sauf
+le `.gitkeep`.
+
+### Piege courant
+
+Croire que `VITE_API_URL` se lit au demarrage du serveur. Vite ne fournit pas un mecanisme de
+configuration a l'execution: il remplace `import.meta.env.VITE_API_URL` par sa valeur litterale
+dans les fichiers generes. Definir la variable sur l'hebergeur apres coup n'a aucun effet, le
+client continue d'appeler `http://localhost:4000/api` depuis le domaine de production. Il faut
+la definir avant `npm run build`, et reconstruire pour la changer. En production, l'API etant
+servie par le meme domaine, `/api` suffit comme valeur.
+
+### Exercice
+
+Verifiez le mode production en local, sans hebergeur, et constatez que rafraichir `/notes` ne
+renvoie plus `404`.
+
+Solution. On construit le client, puis on demarre le serveur avec `NODE_ENV=production`.
+
+```
+npm run build
+NODE_ENV=production npm start
+```
+
+Sous Windows PowerShell, la premiere commande devient `$env:NODE_ENV="production"` sur une ligne
+separee. Tout se joue alors sur `http://localhost:4000`, y compris l'interface, et le port 5173
+n'est plus utilise. Deux verifications valent la peine: ouvrir directement
+`http://localhost:4000/notes` doit afficher la page des notes et non une erreur, et
+`http://localhost:4000/api/health` doit continuer a repondre en JSON, ce qui confirme que le
+filtre sur `/api` fonctionne. Si le client appelle encore `localhost:4000` depuis un vrai
+deploiement, c'est que `VITE_API_URL` n'avait pas la bonne valeur au moment du build.

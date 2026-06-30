@@ -19,4 +19,4 @@ son exercice termine.
 - [x] step-14-persistance-de-session : jeton conserve dans localStorage, restauration par GET /api/auth/me et deconnexion automatique sur 401
 - [x] step-15-upload-de-fichier : multer en stockage disque, champ attachment sur la note, dossier /uploads servi en statique et apercu de l'image
 - [x] step-16-pagination-et-recherche : parametres page, limit et q sur la liste, reponse paginee items plus totalPages, SearchBar et Pagination
-- [ ] step-17-preparation-deploiement : controle des variables obligatoires, origines cors multiples et service de client/dist en production
+- [x] step-17-preparation-deploiement : controle des variables obligatoires, origines cors multiples et service de client/dist en production

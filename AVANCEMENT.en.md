@@ -19,4 +19,4 @@ exercise completed.
 - [x] step-14-persistance-de-session : token stored in localStorage, GET /auth/me restoring the user at startup, automatic sign out on any 401
 - [x] step-15-upload-de-fichier : multer disk storage with size and type limits, attachment field on notes, uploads served statically and displayed
 - [x] step-16-pagination-et-recherche : listNotes reading page, limit and q, returning items with totals, plus SearchBar and Pagination on the client
-- [ ] step-17-preparation-deploiement : required variables checked at startup, comma separated CORS origins, and client/dist served by Express in production
+- [x] step-17-preparation-deploiement : required variables checked at startup, comma separated CORS origins, and client/dist served by Express in production
