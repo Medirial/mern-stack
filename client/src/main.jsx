@@ -1,15 +1,22 @@
 import React from "react";
 import ReactDOM from "react-dom/client";
+import { BrowserRouter } from "react-router-dom";
 import App from "./App.jsx";
 import { AuthProvider } from "./context/AuthContext.jsx";
 import "./index.css";
 
-// AuthProvider enveloppe App et non l'inverse: un contexte n'est lisible que par les composants
-// situes sous son fournisseur. Le placer ici, a la racine, le rend accessible partout.
+// Rappel utile maintenant que les pages chargent des donnees: StrictMode n'agit qu'en
+// developpement et monte deux fois chaque composant. La requete de chargement part donc deux
+// fois dans l'onglet reseau. Ce n'est pas un bug, et le build de production ne le fait pas.
+
+// BrowserRouter est place a l'exterieur d'AuthProvider: le contexte d'authentification pourra
+// ainsi utiliser les outils de navigation si besoin, alors que l'inverse serait impossible.
 ReactDOM.createRoot(document.getElementById("root")).render(
   <React.StrictMode>
-    <AuthProvider>
-      <App />
-    </AuthProvider>
+    <BrowserRouter>
+      <AuthProvider>
+        <App />
+      </AuthProvider>
+    </BrowserRouter>
   </React.StrictMode>
 );

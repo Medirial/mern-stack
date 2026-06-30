@@ -911,3 +911,83 @@ const value = {
 Le point important est de ne pas creer un second etat qu'il faudrait tenir synchronise avec
 `token`. Une valeur derivable se calcule, elle ne se stocke pas: deux sources de verite pour la
 meme information finissent toujours par diverger.
+
+
+## 13 Routage client et garde devant les pages privees
+
+### Le probleme
+
+`App.jsx` decide de ce qu'il affiche avec un `if` sur le jeton. Cette solution ne tient pas au
+dela de deux ecrans. L'URL ne change jamais, donc il est impossible de partager un lien vers une
+page, le bouton Precedent du navigateur sort de l'application, et un rechargement ramene toujours
+au meme point. En prime, `App.jsx` accumule la table des ecrans, l'etat des notes, les handlers
+et le rendu, ce qui en fait le fichier le plus long du projet.
+
+### Le principe
+
+Un routeur cote client associe des URL a des composants et met a jour l'affichage sans demander
+de page au serveur. L'URL redevient un etat consultable et partageable.
+
+La protection des pages privees se fait par une route de mise en page. Une route sans `path` sert
+uniquement a envelopper ses enfants: elle rend un composant garde, qui verifie la condition
+d'acces et rend soit une redirection, soit un `Outlet`, l'emplacement ou le routeur injecte la
+route enfant correspondante. Ajouter une page privee plus tard revient a la glisser dans ce bloc,
+sans dupliquer la moindre verification.
+
+### Dans le projet
+
+`react-router-dom` en `^6` rejoint les dependances du client.
+
+`client/src/pages/LoginPage.jsx` et `client/src/pages/RegisterPage.jsx` rendent `AuthForm` dans
+le mode correspondant, appellent `useNavigate` pour aller vers `/notes` apres succes, et
+redirigent immediatement avec `<Navigate to="/notes" replace />` si un jeton existe deja.
+`AuthForm` n'a pas change: il ignore tout du routage et se contente d'appeler les callbacks
+qu'on lui donne.
+
+`client/src/pages/NotesPage.jsx` recoit tel quel ce qui concernait les notes dans `App.jsx`:
+etats, `loadNotes`, handlers, rendu de `NoteForm` et `NoteList`, barre superieure avec l'email et
+le bouton Deconnexion. Le test sur le jeton disparait de son `useEffect`, puisque la page n'est
+montee que pour un utilisateur authentifie.
+
+`client/src/components/ProtectedRoute.jsx` lit `token` via `useAuth` et rend
+`<Navigate to="/login" replace />` si le jeton est absent, sinon `<Outlet />`.
+
+`client/src/main.jsx` place `BrowserRouter` a l'exterieur d'`AuthProvider`, de sorte que le
+contexte puisse utiliser les outils de navigation. `client/src/App.jsx` ne contient plus que la
+table des routes: `/` redirige vers `/notes`, `/login` et `/register` sont publiques, `/notes`
+est enfant d'une route `element={<ProtectedRoute />}`, et `*` affiche une page introuvable avec
+un `Link` vers l'accueil.
+
+### Piege courant
+
+Utiliser une balise `<a href="/notes">` au lieu de `Link`. Le lien fonctionne visuellement, mais
+il declenche une navigation native: le navigateur demande la page au serveur, l'application
+React redemarre de zero, et tout l'etat en memoire disparait, y compris le jeton tant qu'il n'est
+pas persiste. Second piege, oublier `replace` sur `Navigate`. Sans lui, la redirection empile une
+entree d'historique, et le bouton Precedent ramene sur la page redirigee, qui redirige aussitot:
+l'utilisateur se retrouve prisonnier de son propre historique.
+
+### Exercice
+
+Un utilisateur non connecte qui ouvre `/notes` arrive sur `/login`, puis se retrouve sur `/notes`
+apres connexion, ce qui tombe juste par hasard. Faites en sorte que la destination d'origine soit
+respectee, meme s'il s'agit d'une autre page privee.
+
+Solution. `Navigate` peut transporter un etat, que la page de connexion relit ensuite.
+
+```js
+// ProtectedRoute.jsx
+const location = useLocation();
+if (!token) {
+  return <Navigate to="/login" replace state={{ from: location.pathname }} />;
+}
+
+// LoginPage.jsx
+const location = useLocation();
+const destination = location.state?.from || "/notes";
+<AuthForm mode="login" onSuccess={() => navigate(destination, { replace: true })} />
+```
+
+Le repli sur `/notes` est indispensable: l'etat de navigation est vide quand l'utilisateur arrive
+directement sur `/login`. Le `replace` a la navigation finale evite de laisser `/login` dans
+l'historique, ou le bouton Precedent renverrait vers un formulaire desormais inutile.

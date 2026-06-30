@@ -923,3 +923,80 @@ const value = { user, token, isAuthenticated: token !== null, signIn, signUp, si
 Consumers then read `const { isAuthenticated } = useAuth()`. The benefit is not the shorter test
 but the single definition: at step 14, being authenticated will also require the session check to
 be finished, and only one line will need to change.
+
+
+## 13 Client routing and route guards
+
+### The problem
+
+`App.jsx` decides what to display with an `if` on the token. It works with two screens and stops
+working with four: there is no URL to bookmark, the back button does nothing useful, and the login
+screen and the notes screen cannot be linked to. Meanwhile `App` accumulates the notes state, the
+auth mode state and the whole layout.
+
+### The idea
+
+A router maps URLs to components. The address bar becomes application state that the browser
+already knows how to save, share and navigate. `react-router-dom` declares routes as JSX, and a
+route without a `path` acts purely as a wrapper for its children, which is what makes a guard
+possible: one component checks the condition and either redirects or renders `<Outlet />`, the
+placeholder where the matching child route is injected.
+
+Pages are the natural unit. One page per screen keeps the route table readable at a glance and
+gives each screen a place to own its state.
+
+### In this project
+
+`react-router-dom` in `^6` joins `client/package.json`.
+
+`client/src/pages/LoginPage.jsx` and `RegisterPage.jsx` render `AuthForm` in the
+matching mode, call `useNavigate` to reach `/notes` on success, and return
+`<Navigate to="/notes" replace />` immediately when a token already exists. `AuthForm` itself is
+unchanged: it knows nothing about routing and only calls the callbacks it is given.
+
+`client/src/pages/NotesPage.jsx` receives everything that concerned notes in
+`App.jsx`, moved as is: `notes`, `loading`, `error`, `saving`, `loadNotes`, the three handlers, the
+rendering and the sign out button. The token test inside the effect disappears, because
+`ProtectedRoute` guarantees the page is only mounted for an authenticated user.
+
+`client/src/components/ProtectedRoute.jsx` is short:
+
+```jsx
+if (!token) {
+  return <Navigate to="/login" replace />;
+}
+
+return <Outlet />;
+```
+
+`replace` overwrites the current history entry instead of adding one; without it the back button
+would return to `/notes`, which redirects again, trapping the user.
+
+`main.jsx` wraps everything in `BrowserRouter`, outside `AuthProvider`, so the auth context can use
+navigation if needed. `App.jsx` now holds only the route table: `/` redirects to `/notes`, `/login`
+and `/register` are public, `/notes` is a child of `element={<ProtectedRoute />}`, and `*` renders
+a short not found page with a `Link` home. No business logic changed at this step.
+
+### Common mistake
+
+Putting the `*` route before the others. React Router 6 keeps the best match, but ordering still
+matters for readability and for nested groups, and a catch all placed high is a reliable way to
+lose an afternoon.
+
+Using `<a href="/notes">` instead of `<Link to="/notes">` is the other one: a real anchor reloads
+the whole application from the server, which empties the in memory auth state.
+
+### Exercise
+
+Send the user back to the page they wanted after logging in, instead of always to `/notes`.
+
+Solution.
+
+```jsx
+const location = useLocation();
+return <Navigate to="/login" state={{ from: location.pathname }} replace />;
+```
+
+In `LoginPage`, read `const { state } = useLocation()` and navigate to `state?.from || "/notes"`.
+The router carries arbitrary state along a redirect, which avoids putting the return address in
+the URL where it could be tampered with.
