@@ -80,3 +80,20 @@ export async function login(req, res, next) {
     next(error);
   }
 }
+
+// requireAuth a deja verifie la signature du jeton et pose req.userId. On recharge quand meme
+// l'utilisateur en base plutot que de renvoyer ce que porte le jeton: un compte peut avoir ete
+// supprime depuis, et un jeton reste valide jusqu'a son expiration.
+export async function me(req, res, next) {
+  try {
+    const user = await User.findById(req.userId);
+
+    if (!user) {
+      return res.status(404).json({ message: "Utilisateur introuvable" });
+    }
+
+    res.json({ user: { id: user.id, email: user.email } });
+  } catch (error) {
+    next(error);
+  }
+}

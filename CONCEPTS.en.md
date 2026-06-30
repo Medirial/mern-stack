@@ -1000,3 +1000,90 @@ return <Navigate to="/login" state={{ from: location.pathname }} replace />;
 In `LoginPage`, read `const { state } = useLocation()` and navigate to `state?.from || "/notes"`.
 The router carries arbitrary state along a redirect, which avoids putting the return address in
 the URL where it could be tampered with.
+
+
+## 14 Session persistence
+
+### The problem
+
+The token lives in a React state, and React state disappears with the page. Pressing F5 signs the
+user out, which is unusable. Storing the token in the browser is only half the answer: on the next
+load the application holds a string and knows nothing about who it belongs to, whether it is still
+valid, or whether the signing secret has changed since.
+
+### The idea
+
+`localStorage` survives reloads and tab closures. It is the right place for a token but not a
+source of truth: a stored token can be expired, revoked by a secret rotation, or belong to a
+deleted account. The server decides, through a route that answers only for a valid token and
+returns the matching user.
+
+That check is asynchronous, which creates a third state. Between the first render and the answer,
+the application does not yet know whether the user is signed in, and treating that as "signed out"
+would bounce a direct reload of `/notes` to the login page. An `initializing` flag keeps "I do not
+know yet" distinct from "no".
+
+### In this project
+
+On the server, `server/src/controllers/auth.controller.js` adds `me`, which uses the
+`req.userId` set by `requireAuth`, reloads the user and returns `{ user: { id, email } }`. It
+reloads rather than trusting the payload because the account may have been deleted while the token
+is still valid. `server/src/routes/auth.routes.js` exposes
+`router.get("/me", requireAuth, me)`, with the middleware on that line only, since register and
+login stay public.
+
+On the client, `getMe()` joins `api.js`. `client/src/context/AuthContext.jsx`
+isolates the key in `const STORAGE_KEY = "token"`, writes it in `appliquerSession`, removes it in
+`signOut`, and restores the session in a mount effect:
+
+```js
+setAuthToken(jetonStocke);
+try {
+  const data = await getMe();
+  setToken(jetonStocke);
+  setUser(data.user);
+} catch (error) {
+  localStorage.removeItem(STORAGE_KEY);
+  setAuthToken(null);
+} finally {
+  setInitializing(false);
+}
+```
+
+`ProtectedRoute.jsx` shows `Verification de la session...` while `initializing` is true.
+
+`api.js` also gains `setOnUnauthorized(callback)`, called whenever a response carries a 401, and
+`AuthProvider` registers its `signOut` on mount, so a token expiring in an open tab signs the user
+out instead of producing an error on every action.
+
+### Common mistake
+
+Skipping `initializing` and testing the token alone. On a direct load of `/notes` the first render
+happens before `getMe` answers, the guard sees `null` and redirects, and the session that was
+perfectly valid is lost. The bug is intermittent on a fast local server and systematic on a slow
+connection.
+
+The other mistake is trusting the stored token without asking the server. The interface then shows
+a signed in user whose every request answers 401.
+
+### Exercise
+
+Sign out every open tab at once when one of them signs out.
+
+Solution.
+
+```js
+useEffect(() => {
+  function onStorage(event) {
+    if (event.key === STORAGE_KEY && event.newValue === null) {
+      signOut();
+    }
+  }
+  window.addEventListener("storage", onStorage);
+  return () => window.removeEventListener("storage", onStorage);
+}, []);
+```
+
+The `storage` event fires in the other tabs of the same origin, never in the one that made the
+change, which is exactly the behaviour needed here. Returning the cleanup function matters: without
+it every remount would add another listener.
